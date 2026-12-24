@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.07"
+private const val APP_VERSION = "3.08"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -3221,7 +3221,7 @@ private fun SettleTab(
 
         IosSection(
             header = "工时台账",
-            footer = "工作时长和天数都由日历自动统计。时薪可以锁死成固定值，也可以在薪资架构里留 0 让它跟着底薪走。"
+            footer = "工时和天数由日历自动统计。时薪可锁死，也可在薪资架构里留 0 跟着底薪走。"
         ) {
             IosRow("当月工作日", "${s.workDays} 天")
             EditRow(
@@ -3278,7 +3278,7 @@ private fun SettleTab(
 
         IosSection(
             header = "固定收入",
-            footer = "带铅笔的行可以点开改数字。夜班个数、加班工时、缺勤缺额都是日历算出来的，这里改不了——要改天数就去日历点那一天换班次，这边自动跟着变。"
+            footer = "带铅笔的行能点开改数字。夜班数、加班、缺勤是日历算出来的，要改回日历点那一天。"
         ) {
             settings.payItems.filter { it.kind == "in" }.forEach { it2 ->
                 EditRow(it2.name, "¥${String.format("%.2f", it2.amount)}") {
@@ -3370,7 +3370,7 @@ private fun SettleTab(
 
         IosSection(
             header = "社保公积金",
-            footer = "社保公积金合计数由各个子项加起来，在「薪资设置 → 社保与公积金」里拆开改；点合计那一行也能直接进那个页面。"
+            footer = "合计是各子项相加，去「薪资设置 → 社保公积金」拆开改。"
         ) {
             settings.socialItems.forEach { it2 ->
                 EditRow("${it2.name}", "−¥${String.format("%.2f", it2.amount)}", valueColor = Red) {
@@ -3834,7 +3834,7 @@ private fun PensionTab(settings: Settings, onSettings: (Settings) -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
 
-        IosSection(header = "身份", footer = "男女退休年龄不同，延迟退休的节奏也不同；选对了退休年龄才准。") {
+        IosSection(header = "身份", footer = "男女退休年龄和延迟节奏不同，选对才算得准。") {
             Row(
                 modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -3863,7 +3863,7 @@ private fun PensionTab(settings: Settings, onSettings: (Settings) -> Unit) {
 
         IosSection(
             header = "缴费情况",
-            footer = "缴费年限按「累计缴了多少年」填，含外地转入；个人账户储存额在「浙里办 / 国家社保平台」能查到。"
+            footer = "缴费年限填累计年数（含外地转入），账户余额在浙里办可查。"
         ) {
             NumRow(
                 label = "累计缴费年限", value = years, suffix = "年", decimals = 2,
@@ -3940,7 +3940,7 @@ private fun PensionTab(settings: Settings, onSettings: (Settings) -> Unit) {
 
         IosSection(
             header = "几个容易搞错的点",
-            footer = "只是估算：计发基数、记账利率、缴费年限每年都在变，实际以社保经办机构核定为准。"
+            footer = "只是估算，实际以社保核定为准。"
         ) {
             PensionNote("计发月数是「个人账户余额分多少个月发完」的意思，不是一个只能领这么多月——个人账户领完了，统筹基金接着发，养老金终身发放。")
             PensionNote("延迟退休：男 60→63，原 55 岁女 55→58，原 50 岁女 50→55，都是从 2025 年 1 月起按出生年月逐月推，不是一刀切。")
@@ -4453,7 +4453,7 @@ private fun SubSalary(settings: Settings, onSettings: (Settings) -> Unit, onBack
 
         IosSection(
             header = "补贴",
-            footer = "和薪资架构分开：房租、交通、餐食这类每月固定发的放上面，夜班和高温按个数 / 月份自动算。"
+            footer = "房租、交通这类每月固定发的放这里；夜班、高温按个数或月份自动算。"
         ) {
             subs.forEachIndexed { i, it ->
                 PayItemRow(
@@ -4559,7 +4559,7 @@ private fun SubSalary(settings: Settings, onSettings: (Settings) -> Unit, onBack
             }
         }
 
-        IosSection(header = "个税", footer = "个税按累计预扣法自动算，结算页里能改某个月的数，也能看到算式。") {
+        IosSection(header = "个税", footer = "按累计预扣法算。结算页能改当月数值，也能看算式。") {
             NumRow(
                 label = "专项附加扣除", value = special, min = 0.0, max = 6000.0, step = 100.0,
                 hint = "算个税用的月抵扣额，不直接从工资里扣", last = true, onValue = { special = it }
@@ -4963,12 +4963,12 @@ private fun SubShifts(
         Spacer(Modifier.height(10.dp))
 
         IosSection(
-            header = "画在哪几年",
-            footer = "只有开着的年份才按模板画班次色块；没开的年份日历只显示日期，不占计算。"
+            header = "渲染年份",
+            footer = "选中的色块表示这些年已按默认工作模式排好班。"
         ) {
             IosRow(
-                "轮班渲染年份",
-                value = "已开 ${renderYearCount} 年",
+                "已开年份",
+                value = "${renderYearCount} 年",
                 chevron = true,
                 height = 52.dp,
                 last = true,
@@ -4978,7 +4978,7 @@ private fun SubShifts(
 
         IosSection(
             header = "${mode.label}用到的班次",
-            footer = "换工作模式后这里只显示该模式用得到的班次。时间段可以改成你公司的，右边是这班一天算几小时——超出 8 小时的部分自动进 1.5 倍池。"
+            footer = "只列当前模式用到的班次。时段可改；超过 8 小时的部分自动进 1.5 倍池。"
         ) {
             mode.shifts.forEachIndexed { i, sh ->
                 val last = i == mode.shifts.lastIndex
@@ -5025,7 +5025,7 @@ private fun SubShifts(
 
         IosSection(
             header = "符号",
-            footer = "导入考勤表时按这些符号认班次；导出也用同一套。"
+            footer = "导入按这些符号认班次，导出同一套。"
         ) {
             mode.shifts.forEachIndexed { i, sh ->
                 IosRow(sh.cn, sh.code, last = i == mode.shifts.lastIndex)
@@ -5201,7 +5201,7 @@ private fun SubPattern(
 
         IosSection(
             header = "选一个和你一样的排法",
-            footer = "现在是「${cur.label}」，默认的三班倒也能在这里换回来。除三班倒外都不能导入考勤表，但可以导出。"
+            footer = "现在是「${cur.label}」，可换回三班倒。其他模式不能导入，但能导出。"
         ) {
             Pattern.all.forEachIndexed { i, m ->
                 val on = m.id == cur.id
@@ -5248,7 +5248,7 @@ private fun SubPattern(
         Spacer(Modifier.height(12.dp))
         IosSection(
             header = "这个模式的排班规则",
-            footer = "一格一天，按顺序循环。每班算几小时、几点到几点都在「班次管理」里改；想自己写序列就选「自定义轮班」。"
+            footer = "一格一天，按顺序循环。班次时长在「班次管理」改；自己写序列选「自定义轮班」。"
         ) {
             if (cur.id == "half_month") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -5300,7 +5300,7 @@ private fun SubPattern(
 
         IosSection(
             header = "细调",
-            footer = "起始锚点、循环序列、工作年限都在排班规则里改。"
+            footer = "锚点、序列、年限都在「排班规则」里改。"
         ) {
             IosRow(
                 "排班规则",
@@ -5316,7 +5316,7 @@ private fun SubPattern(
 
         IosSection(
             header = "数据",
-            footer = "备份存成一个 json 文件，放你自己选的目录。换模式前先备一份，清掉就真没了。"
+            footer = "备份是一个 json 文件。换模式前先备一份，清掉就找不回。"
         ) {
             IosRow(
                 "备份全部数据",
@@ -5386,7 +5386,7 @@ private fun SubRules(
     val today = LocalDate.now()
 
     SubPage("排班规则", onBack) {
-        IosSection(header = "轮班", footer = "序列按天循环：休白中夜 = 第 1 天休、第 2 天白、第 3 天中、第 4 天夜，然后重复。") {
+        IosSection(header = "轮班", footer = "按天循环：休白中夜就是休、白、中、夜，然后重复。") {
             IosRow(
                 "起始锚点",
                 settings.anchor,
@@ -5460,7 +5460,7 @@ private fun SubRules(
         Spacer(Modifier.height(20.dp))
         IosSection(
             header = "工作年限",
-            footer = "默认只显示今年 1 月往后 12 个月；把开始年月往前调才会出现更早的月份。"
+            footer = "默认从今年 1 月起 12 个月，往前调才有更早的月份。"
         ) {
             IosRow(
                 "开始年月",
@@ -5520,7 +5520,7 @@ private fun SubLeaves(
     SubPage("假期符号", onBack) {
         IosSection(
             header = "共 ${settings.leaves.size} 种",
-            footer = "计薪假在日历上是紫色块，当天按 8 小时白班计（比例 100% 即 8h）；不计薪假是陶土色，当天记 0 小时并计入缺勤。导入的表格里出现同样的字，就自动认成这个假。"
+            footer = "计薪假按 8 小时算（紫块）；不计薪假记 0 小时并算缺勤（陶土色）。导入时同样的字会自动认成这个假。"
         ) {
             settings.leaves.forEachIndexed { i, r ->
                 IosRow(
@@ -5553,7 +5553,7 @@ private fun SubLeaves(
             }
         }
 
-        IosSection(footer = "符号可以写成 假 / L / 陪 这类，最多 3 个字；名称是日历上显示的字。") {
+        IosSection(footer = "符号最多 3 个字；名称是日历上显示的字。") {
             IosRow(
                 label = "添加自定义假期",
                 labelColor = Blue,
@@ -5565,7 +5565,7 @@ private fun SubLeaves(
             )
         }
 
-        IosSection(footer = "删掉内置的也没关系，点下面恢复就回来了。") {
+        IosSection(footer = "删了内置的也能在下面恢复。") {
             IosRow(
                 label = "恢复默认假期符号",
                 labelColor = Blue,
@@ -5640,7 +5640,7 @@ private fun LeaveEditSheet(
             IosFieldRow("名称", name, decimal = false, last = true) { name = it.take(6) }
         }
 
-        IosSection(header = "计薪", footer = "计薪的假当天按 8 小时白班算，计入出勤；不计薪的记 0 小时，算缺勤。") {
+        IosSection(header = "计薪", footer = "计薪假按 8 小时出勤算；不计薪假记 0 小时并算缺勤。") {
             Row(
                 modifier = Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -5739,7 +5739,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
         // 和首页共用一份代码，所以这里看到什么，回首页就是什么
         IosSection(
             header = "预览",
-            footer = "摆的是真身：同一个返回圆钮、同一条 dock，与首页共用一份代码。"
+            footer = "和首页用的是同一个圆钮、同一条 dock。"
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -5754,7 +5754,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
         // 液态玻璃的手感：通透度决定染色多淡，强度管边沿折射与轮廓光。
         IosSection(
             header = "玻璃手感",
-            footer = "这一页的卡片、返回圆钮、开关、以及首页底部那条 dock 都是玻璃本体，拖动当场就变。"
+            footer = "这一页的卡片、圆钮、开关就是玻璃本体，拖动当场就变。"
         ) {
             IosSliderRow(
                 label = "通透度",
@@ -5783,7 +5783,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             )
         }
 
-        IosSection(header = "主题色", footer = "选一个颜色，图标、按钮、选中态、日历今天的圆点都跟着换；深色下自动挑配好的夜间色。") {
+        IosSection(header = "主题色", footer = "图标、按钮、选中态、日历今天都跟着换色，深色自动用夜间色。") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IosIconBadge(Icons.Outlined.Brush, Blue)
@@ -5851,7 +5851,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
 
         IosSection(
             header = "背景",
-            footer = "挑一张照片铺在底下，模糊和遮罩压下去，卡片上的字才看得清。图片只存在手机里，不传任何地方。"
+            footer = "背景图只存本机，不上传。模糊和遮罩压下去，卡片的字才清楚。"
         ) {
             IosRow(
                 label = "背景图",
@@ -5882,7 +5882,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
 
         IosSection(
             header = "去色",
-            footer = "把主题色往灰里收，只留一点点色相。想安静点就拉到一半以上，想完全黑白就拉到 100%。"
+            footer = "数值越大越灰，100% 就是纯黑白。"
         ) {
             IosSliderRow(
                 label = "主题色去色",
@@ -5895,7 +5895,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
 
         IosSection(
             header = "日历班次颜色",
-            footer = "只换色块，不换名字和时长；改完回日历就生效。"
+            footer = "只改色块，不改名字和时长。"
         ) {
             ShiftTintRow("白班", ShiftTint.day, 0) { tintPick = it }
             ShiftTintRow("中班", ShiftTint.mid, 1) { tintPick = it }
@@ -6325,7 +6325,7 @@ private fun SubSfx(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
     SubPage("保存音效", onBack) {
         IosSection(
             header = "什么时候响",
-            footer = "只在「点开某一天 → 保存」的时候响一下，导入、导出、翻月都不响。"
+            footer = "只在保存某一天时响，导入、导出、翻月都不响。"
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
@@ -6341,7 +6341,7 @@ private fun SubSfx(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
 
         IosSection(
             header = "年份轮盘的咔哒声",
-            footer = "滑年份轮盘时，每过一年响一下「咔哒」；划得越快响得越密。跟上面的保存音效互不影响，嫌吵可以只关这一条。"
+            footer = "滑轮盘每过一年响一下，划得快响得密。和保存音效互不影响。"
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
@@ -6357,7 +6357,7 @@ private fun SubSfx(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
 
         IosSection(
             header = "当前音效",
-            footer = "自定义音效只存「从第几秒开始 + 放 0.8 秒」，原文件不动；换掉之后就找不到原来那段了。"
+            footer = "只存起点和 0.8 秒长度，原文件不动；换掉就找不回来。"
         ) {
             IosRow(
                 label = "音效",
@@ -6441,7 +6441,7 @@ private fun SfxTrimPage(path: String, onCancel: () -> Unit, onSaved: (Long) -> U
     SubPage("剪辑成 0.8 秒", onCancel) {
         IosSection(
             header = if (loading) "正在读这段声音…" else "拖出要的那 0.8 秒",
-            footer = "窗口宽度是固定 0.8 秒，左右拖它挑位置；看不清波形就点「试听」，听准了再存。"
+            footer = "固定取 0.8 秒，左右拖挑位置，试听准了再存。"
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 val shown = if (peaks.isEmpty()) FloatArray(96) { 0.12f } else peaks
@@ -6567,7 +6567,7 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
     ) {
         IosSection(
             header = "实验功能",
-            footer = "这几个开关只影响交互和日志，不影响任何算钱逻辑；哪个用着别扭就单独关掉，其余照旧。"
+            footer = "只影响交互和日志，不动算钱逻辑。"
         ) {
             IosRow(
                 "预测返回",
@@ -6658,7 +6658,7 @@ private fun SubLogs(onBack: () -> Unit) {
     SubPage("运行日志", onBack) {
         IosSection(
             header = "最近 ${com.shuaiqi.shiftpay.core.Dbg.count()} 条",
-            footer = "翻页、导入、保存某天、重算耗时、手势、崩溃都会记一行。卡顿或闪退时，点「复制全部」发我，比描述快得多。日志只存在本机，不含姓名以外的个人信息。"
+            footer = "翻页、导入、保存、崩溃都记一行。卡住或闪退就点「复制全部」发我。日志只在本机。"
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -6759,14 +6759,14 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     }
 
     SubPage("版本", onBack) {
-        IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
+        IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "118", last = true)
+            IosRow("构建号", "119", last = true)
         }
         if (crash != null) {
             IosSection(
                 header = "上次闪退",
-                footer = "这是崩溃时的堆栈，长按可以选中复制，发我就能直接定位。"
+                footer = "崩溃堆栈，长按可复制，发我就能定位。"
             ) {
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(
@@ -6875,15 +6875,15 @@ private fun SubUpdate(onBack: () -> Unit) {
     SubPage("更新", onBack) {
         IosSection(
             header = "当前装的是",
-            footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
+            footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "118", last = true)
+            IosRow("构建号", "119", last = true)
         }
 
         IosSection(
             header = "线上最新",
-            footer = "查一次 GitHub 的公开接口：不登录、不带账号信息，请求里只有 App 自己的名字。"
+            footer = "只查 GitHub 公开接口，不登录、不带账号。"
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 when {
@@ -6928,7 +6928,7 @@ private fun SubUpdate(onBack: () -> Unit) {
 
         IosSection(
             header = "怎么装新版",
-            footer = "新版都以 APK 挂在 GitHub Releases 上，一个版本一个包。"
+            footer = "每个版本一个 APK，挂在 Releases 上。"
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 listOf(
@@ -6983,7 +6983,7 @@ private fun SubDonate(onBack: () -> Unit) {
     SubPage("打赏", onBack) {
         IosSection(
             header = "先说清楚",
-            footer = "打赏纯粹是给作者买杯茶，跟软件功能没关系：不打赏一样能用全部功能，打赏了也不会解锁什么。"
+            footer = "不打赏也能用全部功能，打赏不解锁任何东西。"
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Text(
@@ -6996,7 +6996,7 @@ private fun SubDonate(onBack: () -> Unit) {
 
         IosSection(
             header = "微信",
-            footer = "截图后在微信里「扫一扫 → 相册」选这张图。"
+            footer = "微信「扫一扫 → 相册」选这张图。"
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -7016,7 +7016,7 @@ private fun SubDonate(onBack: () -> Unit) {
 
         IosSection(
             header = "支付宝",
-            footer = "截图后在支付宝里「扫一扫 → 相册」选这张图。"
+            footer = "支付宝「扫一扫 → 相册」选这张图。"
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -7050,7 +7050,7 @@ private fun SubDonate(onBack: () -> Unit) {
         // 打赏页顺手把联系方式放在这：想反馈问题的人，多半是翻到这个页面来的。
         IosSection(
             header = "联系作者",
-            footer = "点一下这一行就复制。邮件回得慢，说 bug 请把「我的 → 运行日志」里复制的那段一起发过来。"
+            footer = "点一下复制。报 bug 请附「运行日志」里复制的那段。"
         ) {
             IosRow(
                 label = "邮箱",
@@ -7685,7 +7685,7 @@ private fun SubYearRender(
     SubPage("轮班渲染年份", onBack) {
         IosSection(
             header = "开着的年份 ${years.count { com.shuaiqi.shiftpay.data.CalendarRange.inWindow(it) }} 个",
-            footer = "双击切换开/关；单击出菜单。没开的年份日历只显示日期，不跑排班也不画色块。"
+            footer = "双击开关，单击出菜单。没开的年份只显示日期。"
         ) {
             Column(Modifier.fillMaxWidth().padding(10.dp)) {
                 var i = 0

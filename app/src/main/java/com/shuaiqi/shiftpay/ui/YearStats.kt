@@ -712,7 +712,7 @@ private fun RatioDonut(parts: List<Double>, colors: List<Color>, center: String)
 private fun DetailTable(s: YearStat) {
     IosSection(
         header = "每月明细",
-        footer = "税前 = 应发合计；税后 = 扣掉个税与社保公积金后的到手。"
+        footer = "税前是应发合计，税后是扣完个税和社保公积金。"
     ) {
         val list = s.months
         list.forEachIndexed { i, m ->
