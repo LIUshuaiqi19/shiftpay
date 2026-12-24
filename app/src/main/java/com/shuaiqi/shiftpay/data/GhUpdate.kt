@@ -19,15 +19,40 @@ object GhUpdate {
     const val OWNER = "LIUshuaiqi19"
     const val REPO = "shiftpay"
 
+    /**
+     * tag 后缀决定这次发布的性质（写在 tag 上的约定，App 只认这三种）：
+     * - `v3.10yes` / `v3.10-yes`：强制更新，弹窗只有「立即更新」，关不掉
+     * - `v3.10read`：公告，不下载安装包，弹一段说明，看过就不再弹
+     * - `v3.10` / `v3.10-no`：普通更新，问一句要不要更新
+     */
+    enum class Kind { NORMAL, FORCE, NOTICE }
+
     /** 一个 release 里我们关心的东西 */
     data class Release(
-        val tag: String,        // v2.84
-        val version: String,    // 2.84（tag 去掉前缀）
+        val tag: String,        // v2.84 / v3.10yes
+        val version: String,    // 2.84（tag 去掉前缀和后缀，只留数字）
         val notes: String,
         val apkUrl: String,     // 直接下 apk 的地址
         val pageUrl: String,    // release 页面
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val kind: Kind = Kind.NORMAL
     )
+
+    private val TAG_SUFFIX = Regex("^(.*?)[\\s_-]?(yes|no|read)$", RegexOption.IGNORE_CASE)
+
+    /** 拆 tag：「v3.10-yes」→ (v3.10, FORCE) */
+    fun parseTag(raw: String): Pair<String, Kind> {
+        val t = raw.trim()
+        val m = TAG_SUFFIX.find(t) ?: return t to Kind.NORMAL
+        val base = m.groupValues[1].trim().trimEnd('-', '_', ' ')
+        if (base.isBlank()) return t to Kind.NORMAL
+        val kind = when (m.groupValues[2].lowercase()) {
+            "yes" -> Kind.FORCE
+            "read" -> Kind.NOTICE
+            else -> Kind.NORMAL
+        }
+        return base to kind
+    }
 
     /** 版本名比大小：2.84 vs 2.9 → 逐段按整数比，不看字符串 */
     fun newer(remote: String, local: String): Boolean {
@@ -76,14 +101,16 @@ object GhUpdate {
             if (code !in 300..399 || loc.isBlank()) return null
             val tag = loc.substringAfterLast("/releases/tag/", "").trim()
             if (tag.isBlank()) return null
+            val (base, kind) = parseTag(tag)
             Release(
                 tag = tag,
-                version = tag.trimStart('v', 'V'),
+                version = base.trimStart('v', 'V'),
                 notes = "",
                 // 资产名固定成 jibanle-<tag>.apk（发版脚本按这个命名）
                 apkUrl = "$PAGE/releases/download/$tag/jibanle-$tag.apk",
                 pageUrl = "$PAGE/releases/tag/$tag",
-                sizeBytes = 0L
+                sizeBytes = 0L,
+                kind = kind
             )
         } finally {
             conn.disconnect()
@@ -118,13 +145,15 @@ object GhUpdate {
                 }
             }
             val tag = o.optString("tag_name", "")
+            val (base, kind) = parseTag(tag)
             Release(
                 tag = tag,
-                version = tag.trimStart('v', 'V'),
+                version = base.trimStart('v', 'V'),
                 notes = o.optString("body", ""),
                 apkUrl = apkUrl,
                 pageUrl = o.optString("html_url", ""),
-                sizeBytes = size
+                sizeBytes = size,
+                kind = kind
             )
         } finally {
             conn.disconnect()

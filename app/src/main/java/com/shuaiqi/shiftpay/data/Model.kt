@@ -158,6 +158,8 @@ data class Settings(
     val subsidies: List<PayItem> = listOf(PayItem("rent", "房租补贴", rent, "in")),
     // 背景图与外观
     val bgImage: String = "",          // 相册选中的图（content:// 或 file://）
+    val monthBg: String = "",          // 只铺在月历卡里的图（空 = 不铺）
+    val cardBg: String = "",           // 铺在其它卡片里的图（空 = 不铺）
     val bgBlur: Float = 6f,           // 背景模糊 0..24（越大底图缩得越小、越糊）
     val bgDim: Float = 0.30f,          // 遮罩浓度 0—0.8
     val desat: Float = 0f,             // 主题色去色 0—1
@@ -188,7 +190,6 @@ data class Settings(
     val labPredictiveBack: Boolean = true,   // 二级页返回手势跟手（Android 13+）
     val labOneShot: Boolean = true,          // 月历 ↔ 年视图一镜到底
     val labDetailLog: Boolean = false,       // 详细日志：滚动/按下这类高频埋点（排障时才开）
-    val labGlassDiffraction: Boolean = true,  // 玻璃彩虹衍射边 + 色散（关掉更省电）
     val glassSample: String = "mid",         // 玻璃采样质量：off / low / mid / high
     val glassTint: Int = 45,                 // 玻璃通透度 %（越大越透）
     val glassStrength: Int = 100,            // 光学强度 %（rim 与彩虹衍射的倍率）
@@ -272,6 +273,7 @@ data class Settings(
             }
         })
         put("bgImage", bgImage); put("bgBlur", bgBlur.toDouble())
+        put("monthBg", monthBg); put("cardBg", cardBg)
         put("bgDim", bgDim.toDouble()); put("desat", desat.toDouble())
         put("cDay", cDay); put("cMid", cMid); put("cNight", cNight); put("cRest", cRest)
         put("pGender", pGender); put("pBirthY", pBirthY); put("pBirthM", pBirthM)
@@ -346,6 +348,8 @@ data class Settings(
                     subsidies = if (ver < 10) listOf(PayItem("rent", "房租补贴", pRent, "in"))
                     else parseSubsidies(o).ifEmpty { listOf(PayItem("rent", "房租补贴", pRent, "in")) },
                     bgImage = o.optString("bgImage", ""),
+                    monthBg = o.optString("monthBg", ""),
+                    cardBg = o.optString("cardBg", ""),
                     bgBlur = o.optDouble("bgBlur", 6.0).toFloat(),
                     bgDim = o.optDouble("bgDim", 0.30).toFloat(),
                     desat = o.optDouble("desat", 0.0).toFloat(),

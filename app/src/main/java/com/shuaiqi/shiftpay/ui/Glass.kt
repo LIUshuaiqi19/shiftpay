@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,12 +37,20 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * 组件外壳：按「外观」设置换材质。
@@ -61,15 +71,17 @@ fun GlassPanel(
     sample: Boolean = false,
     /** 给染色掺一点色（返回圆钮用主题色），避免压在背景图上整块透下去 */
     washTint: Color? = null,
+    /** 卡片里的照片（月历卡、其它卡各一份）；null = 不铺，走原来的纯色纸面 */
+    bg: ImageBitmap? = LocalCardBackdrop.current,
     content: @Composable BoxScope.() -> Unit
 ) {
     when (LocalLook.current) {
-        Look.FLAT -> FlatPanel(modifier, radius, circle, content)
-        Look.FROST -> FrostPanel(modifier, radius, elevation, shadow, fill, content)
+        Look.FLAT -> FlatPanel(modifier, radius, circle, bg, content)
+        Look.FROST -> FrostPanel(modifier, radius, elevation, shadow, fill, bg, content)
         Look.GLASS -> if (sample) {
             LumiGlassPanel(modifier, radius, elevation, shadow, fill, circle, washTint, content)
         } else {
-            LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, circle, content)
+            LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, circle, bg, content)
         }
     }
 }
@@ -80,6 +92,7 @@ private fun FlatPanel(
     modifier: Modifier,
     radius: Int,
     circle: Boolean,
+    bg: ImageBitmap?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -89,7 +102,12 @@ private fun FlatPanel(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(p.card)
+            .drawWithCache {
+                onDrawBehind {
+                    if (bg != null) drawBgCover(bg, size.width, size.height)
+                    drawRect(p.card.copy(alpha = if (bg != null) 0.86f else 1f))
+                }
+            }
             .border(1.dp, p.line, shape)
     ) { content() }
 }
@@ -102,6 +120,7 @@ private fun FrostPanel(
     elevation: Int,
     shadow: Boolean,
     fill: Float,
+    bg: ImageBitmap?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -119,14 +138,20 @@ private fun FrostPanel(
         Box(
             modifier = Modifier
                 .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            top.copy(alpha = ((if (p.dark) 0.93f else 0.90f) * fill + (1f - fill) * 0.2f).coerceIn(0f, 1f)),
-                            bottom.copy(alpha = ((if (p.dark) 0.95f else 0.86f) * fill + (1f - fill) * 0.2f).coerceIn(0f, 1f))
+                .drawWithCache {
+                    val veil = if (bg != null) 0.86f else 1f
+                    onDrawBehind {
+                        if (bg != null) drawBgCover(bg, size.width, size.height)
+                        drawRect(
+                            Brush.verticalGradient(
+                                listOf(
+                                    top.copy(alpha = (((if (p.dark) 0.93f else 0.90f) * fill + (1f - fill) * 0.2f) * veil).coerceIn(0f, 1f)),
+                                    bottom.copy(alpha = (((if (p.dark) 0.95f else 0.86f) * fill + (1f - fill) * 0.2f) * veil).coerceIn(0f, 1f))
+                                )
+                            )
                         )
-                    )
-                )
+                    }
+                }
                 .border(
                     1.dp,
                     if (p.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.70f),
@@ -170,6 +195,7 @@ private fun LiquidPanel(
     shadow: Boolean,
     fill: Float,
     circle: Boolean,
+    bg: ImageBitmap?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -198,9 +224,12 @@ private fun LiquidPanel(
                     val corner = CornerRadius(radiusPx, radiusPx)
                     // 纯色底上没有东西值得透：透出来的只是一片底色，整张卡从顶到底都发灰。
                     // 所以没图的时候大卡片当「纸」用（近白不透明），有图才当「玻璃」用。
-                    val solid = !glass.hasImage
+                    // 卡里铺了照片：照片自己就是底，纸面压薄一点透出来，但必须够厚，字还要看清
+                    val photo = bg != null
+                    val veil = if (photo) 0.86f else 1f
+                    val solid = !glass.hasImage || photo
                     val airy = (1.06f - tint * 0.26f).coerceIn(0.78f, 1.10f)
-                    val topAlpha = if (solid) (0.94f - tint * 0.10f).coerceIn(0f, 1f)
+                    val topAlpha = if (solid) ((0.94f - tint * 0.10f) * veil).coerceIn(0f, 1f)
                     else (p.glassTop.alpha * fill * airy).coerceIn(0f, 1f)
                     // 上下两头贴得很近：差得多的时候卡片就是「上半白、下半灰」，
                     // 矮卡片上尤其明显——那正是「卡片上的灰色条纹」
@@ -263,6 +292,8 @@ private fun LiquidPanel(
                     val hairStroke = 1.1.dp.toPx()
                     val inset = hairStroke * 1.25f
                     onDrawBehind {
+                        // 0 卡里的照片（有才画）：铺满裁剪区，上面再压纸面
+                        if (bg != null) drawBgCover(bg, w, h)
                         // 1 玻璃本体（染色）
                         drawRoundRect(brush = body, cornerRadius = corner)
                         // 2 厚度与内暗
@@ -385,7 +416,6 @@ private fun LumiGlassPanel(
 ) {
     val p = LocalPalette.current
     val backdrop = LocalGlassBackdrop.current
-    val diffract = LocalGlassDiffraction.current
     val tint = backdrop.tint.coerceIn(0f, 1f)
     val boost = backdrop.strength.coerceIn(0.5f, 1.5f)
     var posInWindow by remember { mutableStateOf(Offset.Zero) }
@@ -444,17 +474,6 @@ private fun LumiGlassPanel(
                     val outerPath = Path().apply {
                         addRoundRect(RoundRect(Rect(0f, 0f, w, h), corner))
                     }
-                    // 环上的彩边：只在左上到右下这条对角上过一点青和洋红，不绕整圈
-                    val fringe = Brush.linearGradient(
-                        listOf(
-                            Color(0xFF8FE0FF).copy(alpha = (if (p.dark) 0.16f else 0.20f) * boost),
-                            Color.Transparent,
-                            Color.Transparent,
-                            Color(0xFFFF9BE0).copy(alpha = (if (p.dark) 0.10f else 0.14f) * boost)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(w, h)
-                    )
                     onDrawBehind {
                         // 1 整块采样：放大一点点，边沿能看到「更外圈」的背景
                         drawGlassSample(backdrop, posInWindow, zoom = 1.05f + 0.04f * boost)
@@ -471,9 +490,9 @@ private fun LumiGlassPanel(
                                     }
                                 }
                             }
-                            // 带子的外沿一道细亮线，把折射位移收干净；彩边也只在这条线上
+                            // 带子的外沿一道极淡白线，把折射位移收干净（不再过彩虹，彩边在小件上像脏边）
                             drawRoundRect(
-                                brush = if (diffract) fringe else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
+                                color = Color.White.copy(alpha = if (p.dark) 0.10f else 0.16f),
                                 topLeft = Offset(edge / 2f, edge / 2f),
                                 size = Size(w - edge, h - edge),
                                 cornerRadius = CornerRadius(
@@ -659,4 +678,59 @@ fun GlassCircle(modifier: Modifier = Modifier, size: Int = 30, content: @Composa
             .border(0.8.dp, p.specular.copy(alpha = 0.6f), CircleShape),
         contentAlignment = Alignment.Center
     ) { content() }
+}
+
+/**
+ * 卡片里那张照片：按月历卡 / 其它卡分开存，谁用谁取。
+ * 默认 null（不铺图），需要的那一层用 CompositionLocalProvider 盖上去。
+ */
+val LocalCardBackdrop = compositionLocalOf<ImageBitmap?> { null }
+
+/**
+ * 解码一张当卡片底的照片：长边压到 [longSide] 就够（卡片本身没多大），
+ * 太大的图铺进小圆角里只会白占内存。读不出来就是 null，卡片退回纯色纸面。
+ */
+@Composable
+fun rememberCardBitmap(path: String, longSide: Int = 720): ImageBitmap? {
+    if (path.isBlank()) return null
+    val bmp by produceState<ImageBitmap?>(null, path, longSide) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(path, probe)
+                if (probe.outWidth <= 0 || probe.outHeight <= 0) return@runCatching null
+                var sample = 1
+                while (maxOf(probe.outWidth, probe.outHeight) / sample > longSide * 2) sample *= 2
+                android.graphics.BitmapFactory.decodeFile(
+                    path,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                )?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return bmp
+}
+
+/** 把图按「铺满裁中间」画进给定矩形——不用 Image 组件，直接落在卡片自己的画布上 */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBgCover(
+    img: ImageBitmap,
+    w: Float,
+    h: Float,
+    alpha: Float = 1f
+) {
+    val iw = img.width.toFloat()
+    val ih = img.height.toFloat()
+    if (iw <= 0f || ih <= 0f || w <= 0f || h <= 0f) return
+    val k = maxOf(w / iw, h / ih)
+    val sw = (w / k).coerceAtMost(iw)
+    val sh = (h / k).coerceAtMost(ih)
+    drawImage(
+        image = img,
+        srcOffset = IntOffset(((iw - sw) / 2f).roundToInt(), ((ih - sh) / 2f).roundToInt()),
+        srcSize = IntSize(sw.roundToInt().coerceAtLeast(1), sh.roundToInt().coerceAtLeast(1)),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
+        alpha = alpha,
+        filterQuality = FilterQuality.Medium
+    )
 }

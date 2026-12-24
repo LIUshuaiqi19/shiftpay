@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.08"
+private const val APP_VERSION = "3.09"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -260,17 +260,53 @@ fun App() {
         backdrop.tint = (settings.glassTint.coerceIn(15, 85) / 100f)
         backdrop.strength = (settings.glassStrength.coerceIn(50, 150) / 100f)
     }
+    // 卡片里那张图（主题设置 → 背景 → 卡片图片）：全 App 的卡片共用一份
+    val cardImg = rememberCardBitmap(settings.cardBg, 900)
+
+    // 启动查一次线上：tag 后缀决定行为（yes 强制 / read 公告 / 其它普通更新）
+    var remote by remember { mutableStateOf<GhUpdate.Release?>(null) }
+    var updateOpen by remember { mutableStateOf(false) }
+    fun noticeSeen() = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+        .getString("noticeSeen", "").orEmpty()
+    LaunchedEffect(Unit) {
+        val r = runCatching { GhUpdate.latest() }.getOrNull() ?: return@LaunchedEffect
+        val newer = GhUpdate.newer(r.version, APP_VERSION)
+        when (r.kind) {
+            // 公告：同一个 tag 只弹一次
+            GhUpdate.Kind.NOTICE -> if (noticeSeen() != r.tag) {
+                remote = r; updateOpen = true
+            }
+            GhUpdate.Kind.FORCE, GhUpdate.Kind.NORMAL -> if (newer) {
+                remote = r; updateOpen = true
+            }
+        }
+    }
     ShiftPayTheme(dark, settings.accent, settings.desat) {
         // 组件材质（液态玻璃 / 磨砂 / 扁平）从这里一路往下传，GlassPanel 和 dock 都读它
         CompositionLocalProvider(
             LocalLook provides lookOf(settings.look),
-            LocalGlassDiffraction provides settings.labGlassDiffraction,
-            LocalGlassBackdrop provides backdrop
+            LocalGlassBackdrop provides backdrop,
+            LocalCardBackdrop provides cardImg
         ) {
-            SplashHost(ready = ready) {
-                AppBody(store, settings, onReady = { ready = true }) {
-                    settings = it
-                    store.settings = it
+            Box {
+                SplashHost(ready = ready) {
+                    AppBody(store, settings, onReady = { ready = true }) {
+                        settings = it
+                        store.settings = it
+                    }
+                }
+                val r = remote
+                if (updateOpen && r != null) {
+                    UpdateDialog(
+                        release = r,
+                        onClose = {
+                            updateOpen = false
+                            if (r.kind == GhUpdate.Kind.NOTICE) {
+                                ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+                                    .edit().putString("noticeSeen", r.tag).apply()
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -2975,11 +3011,14 @@ private fun MonthPage(
     }
     // 正在后台补排的月份：这一两帧按「裸日期」画，不能先铺一层空色块（看着像「这天没排班」）
     val filling = act && fill && !bare && !fresh && cached == null && computed == null
+    // 月历卡自己的底图（主题设置 → 背景 → 月历卡图片），横滑的三页共用一份
+    val monthImg = rememberCardBitmap(settings.monthBg, 900)
     // 页面只放日历本身：金额、说明都在结算页，节假日挪到首页第 4 行
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(6.dp))
         // 日历卡是整屏最大的一块玻璃：关掉折射的两个大径向渐变、阴影降一档，
         // 横滑时三页同时在场，这一层省下来的就是帧率
+        CompositionLocalProvider(LocalCardBackdrop provides monthImg) {
         GlassPanel(
             modifier = Modifier.fillMaxSize(),
             radius = 18, refraction = false, elevation = 8
@@ -2997,6 +3036,7 @@ private fun MonthPage(
                     Legend(settings.modeShifts())
                 }
             }
+        }
         }
     }
 }
@@ -5692,6 +5732,33 @@ private fun LeaveEditSheet(
     }
 }
 
+/**
+ * 内置主题：一套配色 + 材质 + 深浅，点一下全上。
+ * 只改观感相关的几项（主题色、深色模式、去色、材质），工资、班次、数据一个都不动。
+ */
+private data class PresetTheme(
+    val id: String,
+    val name: String,
+    val accent: String,
+    val dark: String,
+    val desat: Float,
+    val look: String
+) {
+    fun match(s: Settings): Boolean =
+        s.accent == accent && s.themeMode == dark && kotlin.math.abs(s.desat - desat) < 0.02f && s.look == look
+
+    fun apply(s: Settings): Settings = s.copy(accent = accent, themeMode = dark, desat = desat, look = look)
+}
+
+private val PresetThemes = listOf(
+    PresetTheme("classic", "原色", "blue", "auto", 0f, "glass"),
+    PresetTheme("sakura", "樱粉", "pink", "light", 0.04f, "glass"),
+    PresetTheme("mint", "薄荷", "teal", "light", 0.04f, "glass"),
+    PresetTheme("amber", "琥珀", "gold", "light", 0.08f, "frost"),
+    PresetTheme("ink", "墨夜", "indigo", "dark", 0.10f, "glass"),
+    PresetTheme("graphite", "石墨", "blue", "dark", 0.92f, "flat")
+)
+
 @Composable
 private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
     val dark = LocalPalette.current.dark
@@ -5700,10 +5767,18 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
     var tintPick by remember { mutableStateOf<Int?>(null) }
     var wheelOpen by remember { mutableStateOf(false) }
     var tintWheel by remember { mutableStateOf<Int?>(null) }
+    // 三处选图共用这一个选择器：bg_ 整页背景 / mbg_ 月历卡 / cbg_ 其它卡片
+    var pickTarget by remember { mutableStateOf("bg") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val target = pickTarget
+        val prefix = when (target) {
+            "month" -> "mbg_"
+            "card" -> "cbg_"
+            else -> "bg_"
+        }
         scope.launch {
-            val file = File(ctx.filesDir, "bg_${System.currentTimeMillis()}.jpg")
+            val file = File(ctx.filesDir, "$prefix${System.currentTimeMillis()}.jpg")
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     ctx.contentResolver.openInputStream(uri)!!.use { ins ->
@@ -5713,11 +5788,17 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 }.getOrDefault(false)
             }
             if (ok) {
-                onSettings(settings.copy(bgImage = file.absolutePath))
-                // 旧背景图留着也没用，只保留当前这张
+                onSettings(
+                    when (target) {
+                        "month" -> settings.copy(monthBg = file.absolutePath)
+                        "card" -> settings.copy(cardBg = file.absolutePath)
+                        else -> settings.copy(bgImage = file.absolutePath)
+                    }
+                )
+                // 同一处只留当前这张，换掉就删旧的
                 withContext(Dispatchers.IO) {
                     (ctx.filesDir.listFiles() ?: emptyArray())
-                        .filter { it.name.startsWith("bg_") && it.absolutePath != file.absolutePath }
+                        .filter { it.name.startsWith(prefix) && it.absolutePath != file.absolutePath }
                         .forEach { it.delete() }
                 }
             }
@@ -5725,6 +5806,49 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
     }
     SubPage("主题设置", onBack) {
         val look = lookOf(settings.look)
+        IosSection(
+            header = "内置主题",
+            footer = "点一下就套好，下面各项还能单独改。"
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    PresetThemes.forEach { t ->
+                        val on = t.match(settings)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(accentOf(t.accent).light)
+                                    .then(
+                                        if (on) Modifier.border(
+                                            2.dp,
+                                            LocalPalette.current.text.copy(alpha = 0.85f),
+                                            CircleShape
+                                        ) else Modifier
+                                    )
+                                    .clickable { onSettings(t.apply(settings)) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (on) Icon(
+                                    Icons.Filled.Check, null,
+                                    tint = Color.White, modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                t.name,
+                                color = if (on) TextMain else TextDim,
+                                style = IosType.caption2
+                            )
+                        }
+                    }
+                }
+            }
+        }
         IosSection(header = "外观") {
             IosSelectRow(
                 label = "材质",
@@ -5857,10 +5981,36 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 label = "背景图",
                 value = if (settings.bgImage.isBlank()) "默认（纯色）" else "已设置",
                 chevron = true,
-                onClick = { picker.launch("image/*") }
+                onClick = { pickTarget = "bg"; picker.launch("image/*") }
             )
             if (settings.bgImage.isNotBlank()) {
                 IosRow(label = "清除背景图", valueColor = Red, onClick = { onSettings(settings.copy(bgImage = "")) })
+            }
+            IosDivider(16.dp)
+            IosRow(
+                label = "月历卡图片",
+                value = if (settings.monthBg.isBlank()) "未设置" else "已设置",
+                chevron = true,
+                onClick = { pickTarget = "month"; picker.launch("image/*") }
+            )
+            if (settings.monthBg.isNotBlank()) {
+                IosRow(
+                    label = "清除月历卡图片", valueColor = Red,
+                    onClick = { onSettings(settings.copy(monthBg = "")) }
+                )
+            }
+            IosDivider(16.dp)
+            IosRow(
+                label = "卡片图片",
+                value = if (settings.cardBg.isBlank()) "未设置" else "已设置",
+                chevron = true,
+                onClick = { pickTarget = "card"; picker.launch("image/*") }
+            )
+            if (settings.cardBg.isNotBlank()) {
+                IosRow(
+                    label = "清除卡片图片", valueColor = Red,
+                    onClick = { onSettings(settings.copy(cardBg = "")) }
+                )
             }
             IosDivider(16.dp)
             IosSliderRow(
@@ -6589,18 +6739,6 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
                     }
                 }
             )
-            // 小元件（按钮/胶囊/dock）边上的那一点色散：低端机上会多一层混合，
-            // 单独给个开关，关掉只剩干净的白 rim
-            IosRow(
-                "玻璃衍射",
-                value = if (settings.labGlassDiffraction) "开" else "关",
-                height = 54.dp,
-                tail = {
-                    IosSwitch(settings.labGlassDiffraction) {
-                        onSettings(settings.copy(labGlassDiffraction = it))
-                    }
-                }
-            )
             // 高频埋点（每个滚动索引、每次按下都记一条）默认关：开着不卡但日志会被刷满，
             // 真要查年视图滚动的问题再打开
             IosRow(
@@ -6761,7 +6899,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "119", last = true)
+            IosRow("构建号", "120", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6842,6 +6980,141 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
  * 仓库地址是写死在 `GhUpdate` 里的：这是个只认自己仓库的工具，
  * 做成可配置反而多出一堆「填错了地址」的问题。
  */
+/**
+ * 启动时的更新弹窗：三种形态共用一块卡。
+ * - 公告（tag 后缀 read）：只有「知道了」，看过记下 tag，同一个公告不再弹
+ * - 强制（yes）：没有关闭途径，点外面和返回键都无效，只有「立即更新」
+ * - 普通：可以「稍后」，也可以直接去下
+ */
+@Composable
+private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val force = release.kind == GhUpdate.Kind.FORCE
+    val notice = release.kind == GhUpdate.Kind.NOTICE
+    val title = when {
+        notice -> "公告"
+        force -> "需要更新到 ${release.version}"
+        else -> "有新版本 ${release.version}"
+    }
+    val notes = release.notes.trim().ifBlank {
+        if (notice) "这次没有写说明。" else "这版没写更新内容，装上去就是最新的。"
+    }
+    fun go() {
+        val url = release.apkUrl.ifBlank { release.pageUrl }
+        if (url.isNotBlank()) runCatching {
+            ctx.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            )
+        }
+        if (!force) onClose()
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (!force) onClose() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = !force,
+            dismissOnClickOutside = !force,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { if (!force) onClose() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (p.dark) p.card2 else Color.White)
+                    .pointerInput(Unit) { detectTapGestures { } },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    title,
+                    color = TextMain,
+                    style = IosType.headline,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)
+                )
+                if (!notice && release.sizeBytes > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "安装包 ${String.format("%.2f", release.sizeBytes / 1024.0 / 1024.0)} MB · 覆盖安装不丢数据",
+                        color = TextDim, style = IosType.caption2
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    notes,
+                    color = TextDim,
+                    style = IosType.footnote,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+                Spacer(Modifier.height(18.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(p.hairline)
+                )
+                if (notice) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onClose
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) { Text("知道了", color = Blue, fontSize = 17.sp) }
+                } else {
+                    Row(Modifier.fillMaxWidth()) {
+                        if (!force) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onClose
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) { Text("稍后", color = TextDim, fontSize = 17.sp) }
+                            Box(Modifier.width(0.5.dp).height(46.dp).background(p.hairline))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { go() }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (force) "立即更新" else "去下载",
+                                color = if (force) Red else Blue,
+                                fontSize = 17.sp,
+                                fontWeight = if (force) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SubUpdate(onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -6870,7 +7143,9 @@ private fun SubUpdate(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { check() }
 
-    val hasNew = release != null && GhUpdate.newer(release!!.version, APP_VERSION)
+    val hasNew = release != null && release!!.kind != GhUpdate.Kind.NOTICE &&
+        GhUpdate.newer(release!!.version, APP_VERSION)
+    val isNotice = release?.kind == GhUpdate.Kind.NOTICE
 
     SubPage("更新", onBack) {
         IosSection(
@@ -6878,7 +7153,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "119", last = true)
+            IosRow("构建号", "120", last = true)
         }
 
         IosSection(
@@ -6895,7 +7170,8 @@ private fun SubUpdate(onBack: () -> Unit) {
                     release == null -> Text("还没有发布过版本。", color = TextDim, style = IosType.footnote)
                     hasNew -> {
                         Text(
-                            "有新版：${release!!.tag}",
+                            if (release!!.kind == GhUpdate.Kind.FORCE) "必须更新：${release!!.tag}"
+                            else "有新版：${release!!.tag}",
                             color = Blue, style = IosType.body
                         )
                         if (release!!.sizeBytes > 0) {
@@ -6906,6 +7182,7 @@ private fun SubUpdate(onBack: () -> Unit) {
                             )
                         }
                     }
+                    isNotice -> Text("有一条公告（${release!!.tag}）", color = Blue, style = IosType.body)
                     else -> Text("已是最新（${release!!.tag}）", color = Green, style = IosType.body)
                 }
                 Spacer(Modifier.height(10.dp))
