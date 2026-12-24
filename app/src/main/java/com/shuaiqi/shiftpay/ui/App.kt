@@ -99,6 +99,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
@@ -187,7 +188,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.11"
+private const val APP_VERSION = "3.12"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1641,9 +1642,9 @@ private fun LiquidBackground(settings: Settings) {
                             (full.height * midR).toInt().coerceAtLeast(24),
                             true
                         )
-                        val blurR = intArrayOf(0, 3, 6, 10, 16)[step]
+                        val blurR = intArrayOf(0, 4, 8, 13, 20)[step]
                         val soft = if (blurR > 0) com.shuaiqi.shiftpay.core.Blur.soft(mid, blurR) else mid
-                        val target = intArrayOf(1000, 760, 560, 400, 280)[step]
+                        val target = intArrayOf(1000, 860, 720, 600, 480)[step]
                         val ratio = target.toFloat() / maxOf(soft.width, soft.height).toFloat()
                         if (ratio >= 1f) soft else android.graphics.Bitmap.createScaledBitmap(
                             soft,
@@ -1665,7 +1666,8 @@ private fun LiquidBackground(settings: Settings) {
                     bitmap = b.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
+                    // High = 三次采样：放大时不会把每个源像素摊成一块方格
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -2186,6 +2188,11 @@ private fun CalendarTab(
     // 实验室里关掉「一镜到底」时只保留淡入淡出（缩放权重归零），仍然不闪。
     val oneShot = settings.labOneShot
     var zoomProg by remember { mutableFloatStateOf(if (yearView) 1f else 0f) }
+    // 「一镜到底」的落点：当前这一月在年视图里那一小块的相对位置（3 列 × 4 行）。
+    // 年视图就从这里以 0.55 倍长出来，看起来像月历卡被拽成了年历墙上的那一个月
+    val curMonthIdx = (ymNow.monthValue - 1).coerceIn(0, 11)
+    val monthOriginX = ((curMonthIdx % 3) + 0.5f) / 3f
+    val monthOriginY = 0.30f + ((curMonthIdx / 3) + 0.5f) * 0.155f
     // 边缘右滑返回时手指拉出来的进度（左边缘拖动 = 把镜头拉回来）。
     // 系统预测返回给的是 backPull，自带返回手势给的是 dragPull，取两者大的那个。
     var dragPull by remember { mutableFloatStateOf(0f) }
@@ -2292,17 +2299,21 @@ private fun CalendarTab(
                     // 预测返回 / 边缘拖动都由 pull 接管：手指往右拖，年视图一边缩一边淡出
                     val pull = maxOf(backPull.value, dragPull)
                     val z = if (pull > 0f) (1f - pull).coerceIn(0f, 1f) else zoomProg
-                    alpha = z
-                    // 和月历同一条弧、反方向：从右下方甩进来，中途稍微冲过头再落回原位
-                    val arc = kotlin.math.sin(Math.PI * z).toFloat()
+                    // 抛物线进度：1-(1-z)^2。起步猛、末段收，跟匀速直线不是一回事
+                    val p = 1f - (1f - z) * (1f - z)
+                    alpha = (p * 1.25f).coerceIn(0f, 1f)
                     if (oneShot) {
-                        scaleX = 0.86f + 0.14f * z; scaleY = scaleX
-                        translationY = (1f - z) * 30.dp.toPx() - 32.dp.toPx() * arc
-                        translationX = -24.dp.toPx() * arc
+                        // 从「当月那一小块」的位置长到全屏：缩放原点压在年历墙上那个月上
+                        transformOrigin = TransformOrigin(monthOriginX, monthOriginY)
+                        scaleX = 0.55f + 0.45f * p
+                        scaleY = scaleX
+                        translationY = 26.dp.toPx() * (1f - p)
+                        translationX = 0f
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
                         translationX = 0f
+                        alpha = z
                     }
                 }
         ) {
@@ -2458,20 +2469,18 @@ private fun CalendarTab(
                 .graphicsLayer {
                     val pull = maxOf(backPull.value, dragPull)
                     val z = if (pull > 0f) (1f - pull).coerceIn(0f, 1f) else zoomProg
-                    alpha = 1f - z
-                    // 抛物线：sin(πz) 两端为 0、中间为 1，用它把直线位移掰成一条弧
-                    val arc = kotlin.math.sin(Math.PI * z).toFloat()
+                    // 和年视图同一条抛物线，方向相反：月历先快速收进去，末段慢慢让位
+                    val p = 1f - (1f - z) * (1f - z)
+                    alpha = (1f - p * 1.20f).coerceIn(0f, 1f)
                     // 完全退场后整层平移出屏：graphicsLayer 的位移同样参与命中测试，
                     // 这样它连“空手不消费但仍在命中树里”的机会都没有，且不触发布局
-                    translationX = when {
-                        z > 0.999f -> -8000.dp.toPx()
-                        oneShot -> 30.dp.toPx() * arc
-                        else -> 0f
-                    }
-                    // 月历退场走一条向上的弧：一边缩小一边往右上方甩出去，中间那一下比直线更“飞”
+                    translationX = if (z > 0.999f) -8000.dp.toPx() else 0f
                     if (oneShot) {
-                        scaleX = 1f - 0.18f * z; scaleY = scaleX
-                        translationY = -26.dp.toPx() * z - 38.dp.toPx() * arc
+                        // 以月历卡中心为原点整体缩小：像被双指按进屏幕里
+                        transformOrigin = TransformOrigin(0.5f, 0.42f)
+                        scaleX = 1f - 0.16f * p
+                        scaleY = scaleX
+                        translationY = -14.dp.toPx() * p
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
@@ -7284,7 +7293,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "122", last = true)
+            IosRow("构建号", "123", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7538,7 +7547,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "122", last = true)
+            IosRow("构建号", "123", last = true)
         }
 
         IosSection(
