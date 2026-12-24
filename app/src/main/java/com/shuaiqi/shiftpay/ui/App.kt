@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.01"
+private const val APP_VERSION = "3.02"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -904,7 +904,7 @@ private fun AppBody(
                             .offset { IntOffset(0, shift.roundToPx()) }
                             .graphicsLayer { alpha = fade }
                     ) {
-                        GlassTabBar(tab) { t -> router.selectTab(t) }
+                        GlassTabBar(tab, onSelect = { t -> router.selectTab(t) })
                     }
                 }
             },
@@ -1625,7 +1625,13 @@ private fun LiquidBackground(settings: Settings) {
  *   松手落在哪一格就切到哪一格。
  */
 @Composable
-private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
+private fun GlassTabBar(
+    tab: Int,
+    onSelect: (Int) -> Unit,
+    // 设置页的预览用的是同一个 dock，但那里不能抢手势、也不该带导航栏留白
+    interactive: Boolean = true,
+    compact: Boolean = false
+) {
     val p = LocalPalette.current
     val backdrop = LocalGlassBackdrop.current
     // dock 也要真采样：它面积最大，玻璃里透出来的背景一眼就能看出真假
@@ -1637,19 +1643,23 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 26.dp, vertical = 8.dp)
+            .then(
+                if (compact) Modifier.padding(horizontal = 2.dp)
+                else Modifier.navigationBarsPadding().padding(horizontal = 26.dp, vertical = 8.dp)
+            )
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .pointerInput(Unit) {
+                .pointerInput(interactive) {
+                    if (!interactive) return@pointerInput
                     detectTapGestures { off ->
                         onSelect((off.x / (size.width / TAB_COUNT.toFloat())).toInt().coerceIn(0, TAB_COUNT - 1))
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(interactive) {
+                    if (!interactive) return@pointerInput
                     detectDragGesturesAfterLongPress(
                         onDragStart = { off ->
                             dragX = off.x.coerceIn(0f, size.width.toFloat())
@@ -5727,9 +5737,24 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 last = true
             )
         }
+        // 预览：不放自己画的仿制样品（手摆的圆钮和胶囊既对不上真身，图标也没法对齐），
+        // 直接把真身摆上来——同一个 IosRoundButton、同一条 GlassTabBar，
+        // 和首页共用一份代码，所以这里看到什么，回首页就是什么
+        IosSection(
+            header = "预览",
+            footer = "摆的是真身：同一个返回圆钮、同一条 dock，与首页共用一份代码。"
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                IosRoundButton(size = 44.dp, dir = -1, onClick = {})
+                Spacer(Modifier.height(12.dp))
+                GlassTabBar(tab = 0, onSelect = {}, interactive = false, compact = true)
+            }
+        }
+
         // 液态玻璃的手感：通透度决定染色多淡，强度管边沿折射与轮廓光。
-        // 不再放「假样品」预览块：这一页每一张卡片、返回圆钮、深色模式那一行本身就是玻璃本体，
-        // 拖滑杆的时候它们当场就变——Lumi 也是这么做的（它没有预览区）
         IosSection(
             header = "玻璃手感",
             footer = "这一页的卡片、返回圆钮、开关、以及首页底部那条 dock 都是玻璃本体，拖动当场就变。"
@@ -6739,7 +6764,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "112", last = true)
+            IosRow("构建号", "113", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6856,7 +6881,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "112", last = true)
+            IosRow("构建号", "113", last = true)
         }
 
         IosSection(

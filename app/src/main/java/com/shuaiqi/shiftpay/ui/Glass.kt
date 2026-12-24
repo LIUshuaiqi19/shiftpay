@@ -204,7 +204,16 @@ private fun LiquidPanel(
                     // 矮卡片上尤其明显——那正是「卡片上的灰色条纹」
                     val botAlpha = if (solid) (topAlpha * 0.965f)
                     else (lerp(p.glassBottom, p.glassTop, 0.86f).alpha * fill * airy).coerceIn(0f, 1f)
-                    val body = Brush.verticalGradient(
+                    // 纸面不能都用白色：深色主题下把白拉到 94% 就是一张白板，
+                    // 白字压上去直接看不清。所以昼夜各取各的底色。
+                    val paperTop = if (p.dark) p.card else Color.White
+                    val paperBot = if (p.dark) p.card2 else Color.White
+                    val body = if (solid) Brush.verticalGradient(
+                        listOf(
+                            paperTop.copy(alpha = topAlpha),
+                            paperBot.copy(alpha = botAlpha)
+                        )
+                    ) else Brush.verticalGradient(
                         listOf(
                             p.glassTop.copy(alpha = topAlpha),
                             p.glassBottom.copy(alpha = botAlpha)
@@ -215,7 +224,7 @@ private fun LiquidPanel(
                     val topGlow = Brush.verticalGradient(
                         colors = listOf(
                             Color.White.copy(
-                                alpha = ((if (p.dark) 0.10f else 0.30f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
+                                alpha = ((if (p.dark) 0.05f else 0.30f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
                             ),
                             Color.Transparent
                         ),
@@ -235,17 +244,17 @@ private fun LiquidPanel(
                     val rim = Brush.linearGradient(
                         colors = listOf(
                             Color.White.copy(
-                                alpha = ((if (p.dark) 0.34f else 0.74f) * strength).coerceIn(0f, 1f)
+                                alpha = ((if (p.dark) 0.14f else 0.74f) * strength).coerceIn(0f, 1f)
                             ),
-                            Color.White.copy(alpha = if (p.dark) 0.07f else 0.12f),
+                            Color.White.copy(alpha = if (p.dark) 0.04f else 0.12f),
                             p.specular.copy(alpha = if (p.dark) 0.05f else 0.09f),
-                            Color.White.copy(alpha = if (p.dark) 0.22f else 0.40f)
+                            Color.White.copy(alpha = if (p.dark) 0.09f else 0.40f)
                         ),
                         start = Offset.Zero,
                         end = Offset(w, h)
                     )
                     // 上沿细亮线（折射收边），下沿冷光细线
-                    val hairTop = Color.White.copy(alpha = if (p.dark) 0.20f else 0.50f)
+                    val hairTop = Color.White.copy(alpha = if (p.dark) 0.10f else 0.50f)
                     val hairBottom = lerp(p.blob1, Color.White, 0.72f)
                         .copy(alpha = if (p.dark) 0.10f else 0.12f)
                     val rimStroke = 0.9.dp.toPx()
