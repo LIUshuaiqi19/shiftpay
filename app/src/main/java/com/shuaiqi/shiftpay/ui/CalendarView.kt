@@ -757,6 +757,28 @@ private fun MiniMonth(
 }
 
 /**
+ * 一镜到底专用：单独画「年历墙上那一月那一格」，尺寸就是年视图里那一格的尺寸。
+ * 主卡片缩小时用它替换内容——不是把整张月历压小，而是直接把那一格搬过来放大摆好，
+ * 缩到格子大小那一刻两张完全重合，所以后半程看到的就是年视图里的块，不会有「挤成一团」的中间态。
+ */
+@Composable
+fun YearCellBlock(
+    year: Int,
+    month: Int,
+    isCurrent: Boolean,
+    modeId: String,
+    modifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now()
+) {
+    val m = rememberTextMeasurer(cacheSize = 320)
+    MiniMonth(
+        year = year, month = month, isCurrent = isCurrent, onClick = {},
+        modifier = modifier, measurer = m, today = today,
+        enabled = false, dimWeekend = dimWeekendOf(modeId)
+    )
+}
+
+/**
  * 日历手势：两根手指合拢 = 缩到年视图，张开 = 回到月历。
  * 只在 Final 阶段旁观，不消费事件，所以不会跟 LazyColumn 的滚动、也不跟分页器抢手指。
  * 装在 Crossfade 外层，切换视图时手势协程不会被重建——之前「捏合回月历没反应」就是协程被重建吞了事件。

@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.18"
+private const val APP_VERSION = "3.19"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2218,6 +2218,13 @@ private fun CalendarTab(
         }
     }
     var yearBuilt by remember { mutableStateOf(yearView) }
+    // 预热：月视图稳态里就把年历墙组合好（整层挪到屏幕外、alpha 0）。
+    // 冷启动第一次捏合之所以卡在那一帧，就是要现组合整墙、现量字、现录一层全屏位图
+    var wallWarm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1100)
+        wallWarm = true
+    }
     val zoomScope = rememberCoroutineScope()
     val zoomJob = remember { arrayOfNulls<Job>(1) }
     fun zoomTo(target: Float, dur: Int, onDone: (() -> Unit)? = null) {
@@ -2367,17 +2374,21 @@ private fun CalendarTab(
         // 非线性交给时间轴的缓动曲线，这里保持直给：
         // 以前「缓动曲线 + 抛物线」两层叠在一起，末段十几帧几乎不动，看着反而像匀速撞停
         fun zoomP(): Float = zoomZ()
-        // 年历墙的「推近」：过渡里它从稍远的位置（0.96）推到正面（1.0）。
-        // 卡片缩小的落点要按这一刻墙的实际缩放换算，不然最后一下对不齐
-        fun wallScaleOf(p: Float): Float = 0.96f + 0.04f * p
-        // 卡片只在前 52% 里走完「缩小 + 移位」，用的是 easeOutCubic：起步就把大半截距离吃掉，
-        // 到 LAND_P 时正好压在年历墙那一格上，之后锁死不动。
-        // 这一条是「中途换人」的关键——卡片停在格子上淡出，最后一格上看到的是墙里那个小历，
-        // 而不是一张大日历一路缩到跟格子一样大、还叠在格子上晃
+        // 卡片只在前 52% 里走完「缩小 + 移位」：easeOutCubic 起步吃掉大半截距离，
+        // 到 0.52 时正好压在年历墙那一格上，之后锁死不动。
+        // 后面再叠一项 sin(π t) 的过冲——落进去的时候比格子略小一点再弹回来，这就是 Q 弹；
+        // t=1 时它归零，最终位置和尺寸一像素不差
         fun landOf(p: Float): Float {
             val t = (p / 0.52f).coerceIn(0f, 1f)
-            return 1f - (1f - t) * (1f - t) * (1f - t)
+            val e = 1f - (1f - t) * (1f - t) * (1f - t)
+            return e + kotlin.math.sin(Math.PI * t).toFloat() * 0.06f
         }
+        // 卡片此刻的缩放：落点就是年历墙那一格的尺寸，所以不再乘任何墙的缩放
+        fun cardSx(p: Float): Float = (1f - (1f - blockW / cardW) * landOf(p)).coerceAtLeast(0.04f)
+        fun cardSy(p: Float): Float = (1f - (1f - blockH / cardH) * landOf(p)).coerceAtLeast(0.04f)
+        // 卡片内容什么时候从「月历页」换成「年历墙上那一格」：0.14 起换、0.34 换完。
+        // 换完那一刻卡片已经贴在格子上（land≈0.96），所以两张是同一个东西的前后两态
+        fun swapOf(p: Float): Float = ((p - 0.14f) / 0.20f).coerceIn(0f, 1f)
         // 双指在捏的时候，月历一律不收点击：跟手阶段 yearView 还是 false，
         // 那一段的点击原本还归月历管，手指一抬正好落在日期格上就是误触。
         // 用 derivedStateOf 是为了只在跨过这个阈值时重组一次，不是每帧
@@ -2386,7 +2397,7 @@ private fun CalendarTab(
         // 月历卡是玻璃 + 一整月 Canvas，年历墙是 12 块 Canvas——每帧重画就是掉帧的根源
         val wallLayer = rememberGraphicsLayer()
         val wallRec = remember { booleanArrayOf(false) }
-        if (yearBuilt) {
+        if (yearBuilt || wallWarm) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -2407,19 +2418,16 @@ private fun CalendarTab(
                     // 预测返回 / 边缘拖动都由 pull 接管：手指往右拖，年视图一边缩一边淡出
                     val z = zoomZ()
                     val p = zoomP()
+                    // 全程不缩放、不推近：墙一上来就是最终尺寸，只把不透明度推上去。
+                    // 「从四周挤过来」就是缩放造成的——参考视频里年视图是「直接就在那儿」
+                    scaleX = 1f; scaleY = 1f
+                    translationY = 0f
                     if (oneShot) {
-                        // 年历墙不放大，而是从「稍远」推到正面：0.96 → 1。
-                        // 这一点点推进是前后关系的来源——月历卡在前面缩，墙在它后面靠拢，
-                        // 两张不是平铺在同一层纸上
-                        val ws = wallScaleOf(p)
-                        scaleX = ws; scaleY = ws
-                        translationX = 0f; translationY = 0f
-                        // 显影跟着卡片落位走：卡片压到格子上那一刻（p≈0.52）墙基本已经显形，
-                        // 后面 0.48 只剩墙自己从 0.96 推到 1，所以交接看不出缝
-                        alpha = ((p - 0.05f) / 0.48f).coerceIn(0f, 1f)
+                        alpha = ((p - 0.02f) / 0.40f).coerceIn(0f, 1f)
+                        // 预热后这层常驻（省下每次进出的组合开销），月视图稳态下整层挪出屏幕：
+                        // 挪出去命中测试跟着失效，月历里的点击和滑动不会漏到下面的列表上
+                        translationX = if (p <= 0.002f) -geoW * 40f else 0f
                     } else {
-                        scaleX = 1f; scaleY = 1f
-                        translationY = 0f
                         translationX = 0f
                         alpha = z
                     }
@@ -2498,7 +2506,12 @@ private fun CalendarTab(
             // 点箭头时把列表滚过去；手指滚动本身不经过 shownYear
             LaunchedEffect(shownYear) {
                 val target = ((shownYear - yFirst).coerceIn(0, yLast - yFirst)) * 4
-                if (target != listState.firstVisibleItemIndex) listState.animateScrollToItem(target)
+                if (target != listState.firstVisibleItemIndex) {
+                    // 预热期间这层是挪到屏幕外的，别用动画滚：那会在看不见的地方
+                    // 一路组合新一年的十二个小历，正好卡在翻月那几下上
+                    if (zoomProg <= 0.01f) listState.scrollToItem(target)
+                    else listState.animateScrollToItem(target)
+                }
             }
             // 一年拆成 4 个 item（每行 3 个月）：单 item 变矮以后滚动时每帧只组合一行，
             // 不会一整年十二个月挤在一帧里铺开，滑动才跟得上手
@@ -2627,11 +2640,37 @@ private fun CalendarTab(
         )
         }
         // 第 3 行：固定高度的月历卡。只有这一块吃横滑 = 翻月，
-        // 别的行不挂 pager，手势就不会互相抢
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(MONTH_CARD_H + 6.dp)
+                .graphicsLayer {
+                    // 一镜到底：就这一张卡在缩、在挪，顶栏和说明行不跟着缩（各自淡掉）。
+                    // 落点就是年历墙那一格的矩形，墙不缩放，所以这里不用再换算墙的缩放
+                    val p = zoomP()
+                    if (oneShot) {
+                        val land = landOf(p)
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        scaleX = cardSx(p)
+                        scaleY = cardSy(p)
+                        translationX = land * (blockCx - cardCx)
+                        // 落位途中先抬起来、再落下去，落地那一下还有 sin 那点过冲（在 landOf 里），
+                        // 合起来就是「被拿起来、塞进格子、弹一下」
+                        val t = (p / 0.52f).coerceIn(0f, 1f)
+                        val lift = kotlin.math.sin(Math.PI * t).toFloat() * 10.dp.toPx()
+                        val drop = kotlin.math.sin(2.0 * Math.PI * t).toFloat() * 2.5.dp.toPx() * (1f - t)
+                        translationY = land * (blockCy - cardCy) - lift + drop
+                        // 0.38 起退、0.64 退净：退之前它已经是那一格的放大版，所以看着是「那一格落定」
+                        this.alpha = reveal.value * ((0.64f - p) / 0.26f).coerceIn(0f, 1f)
+                    } else {
+                        this.alpha = reveal.value
+                    }
+                }
+        ) {
+        // 内容 A：月历页。录一层，过渡时每帧只改它的 alpha，内容一次都不用重画
+        Box(
+            Modifier
+                .matchParentSize()
                 .drawWithContent {
                     val p = zoomP()
                     if (oneShot && p > 0.001f && p < 0.999f) {
@@ -2645,37 +2684,7 @@ private fun CalendarTab(
                         drawContent()
                     }
                 }
-                .graphicsLayer {
-                    // 一镜到底：就这一张卡在缩、在挪，顶栏和说明行不跟着缩（各自淡掉）。
-                    // 它只走前 52% 就落位，之后原地淡出，剩下半程全是年历墙自己在显影推近——
-                    // 层次就是这么来的：先有「卡在前面落下来」，再有「墙在后面浮起来」
-                    val p = zoomP()
-                    if (oneShot) {
-                        val land = landOf(p)
-                        // 那一格在这一刻长在哪、多大：墙还在推近，位置要跟着算，
-                        // 否则最后几帧会差出一两个像素，看着就是「叠不严」
-                        val ws = wallScaleOf(p)
-                        val bw = blockW * ws
-                        val bh = blockH * ws
-                        val bcx = geoW / 2f + ws * (blockCx - geoW / 2f)
-                        val bcy = geoH / 2f + ws * (blockCy - geoH / 2f)
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        scaleX = (1f - (1f - bw / cardW) * land).coerceAtLeast(0.04f)
-                        scaleY = (1f - (1f - bh / cardH) * land).coerceAtLeast(0.04f)
-                        translationX = land * (bcx - cardCx)
-                        // 落位途中先抬起来、再落下去，落地那一下带一丝回弹（都被 (1-t) 压住，
-                        // t=1 时两项都归零，不会把卡片放到格子外面去）
-                        val t = (p / 0.52f).coerceIn(0f, 1f)
-                        val lift = kotlin.math.sin(Math.PI * t).toFloat() * 10.dp.toPx()
-                        val drop = kotlin.math.sin(2.0 * Math.PI * t).toFloat() * 2.5.dp.toPx() * (1f - t)
-                        translationY = land * (bcy - cardCy) - lift + drop
-                        // 0.30 开始退，0.60 退净：卡片是「落进那一格」然后消失，
-                        // 不是一路半透明地缩到 p=1 还在跟格子叠着
-                        this.alpha = reveal.value * ((0.60f - p) / 0.30f).coerceIn(0f, 1f)
-                    } else {
-                        this.alpha = reveal.value
-                    }
-                }
+                .graphicsLayer { if (oneShot) alpha = 1f - swapOf(zoomP()) }
         ) {
         HorizontalPager(
             state = pager,
@@ -2703,6 +2712,31 @@ private fun CalendarTab(
                 enabled = monthTouch,
                 bare = m.year !in renderYears && !store.isActive(m.year, m.monthValue)
             )
+        }
+        }
+        // 内容 B：年历墙上「这一月」那一格。不是把月历页压小，而是直接把那一格搬过来、
+        // 按 1/当前卡缩放 放大摆在卡片正中——卡缩到格子大小那一刻两张一像素不差地重合。
+        // 所以后半程看到的就是年视图里的块，不再有色块被挤成一团，也没有「从四周挤过来」
+        if (oneShot) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(with(dens) { blockW.toDp() }, with(dens) { blockH.toDp() })
+                    .graphicsLayer {
+                        val p = zoomP()
+                        scaleX = 1f / cardSx(p)
+                        scaleY = 1f / cardSy(p)
+                        this.alpha = swapOf(p)
+                    }
+            ) {
+                YearCellBlock(
+                    year = ymNow.year,
+                    month = ymNow.monthValue,
+                    isCurrent = true,
+                    modeId = settings.modeId,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         }
         // 第 4 行：节假日 / 农历 / 干支生肖
@@ -7458,7 +7492,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "129", last = true)
+            IosRow("构建号", "130", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7712,7 +7746,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "129", last = true)
+            IosRow("构建号", "130", last = true)
         }
 
         IosSection(
