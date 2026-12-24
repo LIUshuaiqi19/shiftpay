@@ -190,7 +190,17 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.21"
+private const val APP_VERSION = "3.22"
+
+/**
+ * 公告正文写死在 App 里。
+ * read 版 release 走的是网页 302 那条路（不吃 API 配额），那条路只拿得到 tag、拿不到 body，
+ * 所以公告文字不能指望 release 说明，必须自己带一份。
+ */
+private const val NOTICE_TEXT = "这个 App 免费，全部功能都能用，没有广告、没有内购、没有会员。\n\n" +
+    "禁止商用：不许上架应用商店、不许卖给或打包给公司用、不许接进收费产品或订阅服务。\n\n" +
+    "源码在 GitHub 公开，可以自己看、自己改、自己编译；要商用得单独授权。\n\n" +
+    "这条只弹这一次，以后不再提醒。想重新打开，在我的 → 更新 → 公告提醒里开回来。"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -274,14 +284,15 @@ fun App() {
     // 启动查一次线上：tag 后缀决定行为（yes 强制 / read 公告 / 其它普通更新）
     var remote by remember { mutableStateOf<GhUpdate.Release?>(null) }
     var updateOpen by remember { mutableStateOf(false) }
-    fun noticeSeen() = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
-        .getString("noticeSeen", "").orEmpty()
+    fun noticePrefs() = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+    fun noticeSeen() = noticePrefs().getString("noticeSeen", "").orEmpty()
+    fun noticeMuted() = noticePrefs().getBoolean("noticeMute", false)
     LaunchedEffect(Unit) {
         val r = runCatching { GhUpdate.latest() }.getOrNull() ?: return@LaunchedEffect
         val newer = GhUpdate.newer(r.version, APP_VERSION)
         when (r.kind) {
             // 公告：同一个 tag 只弹一次
-            GhUpdate.Kind.NOTICE -> if (noticeSeen() != r.tag) {
+            GhUpdate.Kind.NOTICE -> if (!noticeMuted() && noticeSeen() != r.tag) {
                 remote = r; updateOpen = true
             }
             GhUpdate.Kind.FORCE, GhUpdate.Kind.NORMAL -> if (newer) {
@@ -310,8 +321,10 @@ fun App() {
                         onClose = {
                             updateOpen = false
                             if (r.kind == GhUpdate.Kind.NOTICE) {
-                                ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
-                                    .edit().putString("noticeSeen", r.tag).apply()
+                                noticePrefs().edit()
+                                    .putString("noticeSeen", r.tag)
+                                    .putBoolean("noticeMute", true)
+                                    .apply()
                             }
                         }
                     )
@@ -7521,7 +7534,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "132", last = true)
+            IosRow("构建号", "133", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7619,8 +7632,8 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
         force -> "需要更新到 ${release.version}"
         else -> "有新版本 ${release.version}"
     }
-    val notes = release.notes.trim().ifBlank {
-        if (notice) "这次没有写说明。" else "这版没写更新内容，装上去就是最新的。"
+    val notes = if (notice) NOTICE_TEXT else release.notes.trim().ifBlank {
+        "这版没写更新内容，装上去就是最新的。"
     }
     fun go() {
         val url = release.apkUrl.ifBlank { release.pageUrl }
@@ -7744,6 +7757,8 @@ private fun SubUpdate(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var release by remember { mutableStateOf<GhUpdate.Release?>(null) }
     var failed by remember { mutableStateOf(false) }
+    val nPrefs = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+    var muted by remember { mutableStateOf(nPrefs.getBoolean("noticeMute", false)) }
 
     fun openUrl(url: String) {
         if (url.isBlank()) return
@@ -7775,7 +7790,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "132", last = true)
+            IosRow("构建号", "133", last = true)
         }
 
         IosSection(
@@ -7849,14 +7864,32 @@ private fun SubUpdate(onBack: () -> Unit) {
             }
         }
 
+        IosSection(
+            header = "公告提醒",
+            footer = "关掉之后线上再发公告也不会弹；只影响启动时的公告，不影响查新版。"
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IosIconBadge(Icons.Outlined.Event, Blue)
+                Spacer(Modifier.width(12.dp))
+                Text("接收公告", color = TextMain, style = IosType.body)
+                Spacer(Modifier.weight(1f))
+                IosSwitch(!muted) { on ->
+                    muted = !on
+                    nPrefs.edit().putBoolean("noticeMute", muted).apply()
+                }
+            }
+        }
+
         IosSection(header = "本版") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 listOf(
-                    "首页改成五行：按钮 / 年月 / 月历 / 农历节假日 / 空白，dock 不再压内容",
-                    "点年月弹年份轮盘，左右滑切年，带密码锁那种咔哒声（音效设置里能关）",
-                    "月历卡定高，翻月不再上下窜；节假日清单挪到卡片下面",
-                    "加了农历（2000—2098）：正月初一、闰月、干支、生肖",
-                    "日志页定高 + 滚动条，几百行也不把页面顶掉"
+                    "启动时弹一次公告：免费使用，禁止商用",
+                    "公告只弹一次，弹过就记下来，之后不再打扰；更新页里能开回来",
+                    "许可证改成 PolyForm Noncommercial：可自用、可改、可学习，商用要授权",
+                    "更新页的「本版」改成写当前版本，不再停留在旧内容"
                 ).forEach { line ->
                     Row(Modifier.fillMaxWidth()) {
                         Text("·", color = TextDim, style = IosType.footnote, modifier = Modifier.width(12.dp))
