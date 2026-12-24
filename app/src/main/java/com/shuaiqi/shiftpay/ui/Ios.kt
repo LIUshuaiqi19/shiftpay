@@ -695,7 +695,8 @@ fun IosInlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() ->
     LaunchedEffect(Unit) { appeared = true }
     val prog by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(190),
+        // 起手快、收尾稳：比线性 tween 更像「整块玻璃片弹上来」
+        animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
         label = "inlineSheet"
     )
     Box(Modifier.fillMaxSize()) {

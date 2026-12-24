@@ -1,5 +1,17 @@
 package com.shuaiqi.shiftpay.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,7 +53,7 @@ fun GlassPanel(
     when (LocalLook.current) {
         Look.FLAT -> FlatPanel(modifier, radius, circle, content)
         Look.FROST -> FrostPanel(modifier, radius, elevation, shadow, fill, content)
-        Look.GLASS -> LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, content)
+        Look.GLASS -> LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, circle, content)
     }
 }
 
@@ -123,7 +135,15 @@ private fun FrostPanel(
     }
 }
 
-/** 液态玻璃（默认）：原来的那套折中质感 */
+/**
+ * 液态玻璃（默认外观）。
+ *
+ * 参照 Lumi_Books 的分层光学思路重做：不再用「多层 Box 叠渐变」去凑质感，改成一块画布一次画完——
+ * 玻璃本体（上浅下深）→ 顶部厚度光 → 底部内暗 → 沿形状走一圈明暗 rim（左上受光、右下背光）
+ * → 上沿一条细亮线、下沿一条冷光细线（折射收边）→ 角落两点极淡色散。
+ * 好处：绘制指令从七八个图层降到一次 draw，滑动时不会被大块径向渐变拖慢；
+ * 视觉上边缘是「厚度」而不是一条均匀描边。
+ */
 @Composable
 private fun LiquidPanel(
     modifier: Modifier,
@@ -132,10 +152,11 @@ private fun LiquidPanel(
     elevation: Int,
     shadow: Boolean,
     fill: Float,
+    circle: Boolean,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(radius.dp)
+    val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
         modifier = if (shadow) modifier.shadow(
@@ -147,93 +168,155 @@ private fun LiquidPanel(
     ) {
         Box(
             modifier = Modifier
-                .then(
-                    if (shadow) Modifier.shadow(
-                        elevation = if (p.dark) 5.dp else 3.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (p.dark) 0.40f else 0.06f),
-                        spotColor = Color.Black.copy(alpha = if (p.dark) 0.40f else 0.06f)
-                    ) else Modifier
-                )
                 .clip(shape)
-                .background(
-                    Brush.verticalGradient(
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val radiusPx = if (circle) size.minDimension / 2f
+                    else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
+                    val corner = CornerRadius(radiusPx, radiusPx)
+                    val topAlpha = (p.glassTop.alpha * fill).coerceIn(0f, 1f)
+                    val botAlpha = (p.glassBottom.alpha * fill).coerceIn(0f, 1f)
+                    val body = Brush.verticalGradient(
                         listOf(
-                            p.glassTop.copy(alpha = p.glassTop.alpha * fill),
-                            p.glassBottom.copy(alpha = p.glassBottom.alpha * fill)
+                            p.glassTop.copy(alpha = topAlpha),
+                            p.glassBottom.copy(alpha = botAlpha)
                         )
                     )
-                )
-                .border(
-                    BorderStroke(
-                        1.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                p.specular,
-                                p.specular.copy(alpha = 0.18f),
-                                Color.White.copy(alpha = 0.02f),
-                                p.specular.copy(alpha = 0.38f)
-                            )
-                        )
-                    ),
-                    shape
-                )
-        ) {
-            // 顶部高光带（玻璃厚度）
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height((radius / 2).dp + 8.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = ((if (p.dark) 0.09f else 0.62f) * (0.35f + 0.65f * fill)).coerceIn(0f, 1f)),
-                                Color.Transparent
-                            )
-                        )
+                    // 厚度：顶部一层白，越亮的主题越明显
+                    val thick = radiusPx * 0.5f + 8.dp.toPx()
+                    val topGlow = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(
+                                alpha = ((if (p.dark) 0.10f else 0.58f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
+                            ),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = thick
                     )
-            )
-            // 底部内阴影：让下沿“凹”进去
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height((radius / 2).dp + 4.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = if (p.dark) 0.16f else 0.05f)
-                            )
-                        )
+                    // 底部内暗：下沿“凹”进去
+                    val bottomShade = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = if (p.dark) 0.18f else 0.055f)
+                        ),
+                        startY = h - thick * 0.55f,
+                        endY = h
                     )
-            )
-            if (refraction) {
-                // 左上冷光、右下暖光：模拟玻璃边缘的色散折射
-                Box(
-                    Modifier
-                        .size((radius + 40).dp)
-                        .align(Alignment.TopStart)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(p.blob1.copy(alpha = if (p.dark) 0.30f else 0.35f), Color.Transparent)
-                            )
+                    // 左上受光 → 右下背光，一圈斜向明暗
+                    val rim = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (p.dark) 0.30f else 0.64f),
+                            Color.White.copy(alpha = if (p.dark) 0.07f else 0.13f),
+                            p.specular.copy(alpha = if (p.dark) 0.05f else 0.10f),
+                            Color.White.copy(alpha = if (p.dark) 0.22f else 0.44f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(w, h)
+                    )
+                    // 上沿细亮线（折射收边），下沿冷光细线
+                    val hairTop = Color.White.copy(alpha = if (p.dark) 0.20f else 0.52f)
+                    val hairBottom = lerp(p.blob1, Color.White, 0.42f)
+                        .copy(alpha = if (p.dark) 0.12f else 0.18f)
+                    val rimStroke = 0.9.dp.toPx()
+                    val hairStroke = 1.1.dp.toPx()
+                    val inset = hairStroke * 1.25f
+                    onDrawBehind {
+                        // 1 玻璃本体
+                        drawRoundRect(brush = body, cornerRadius = corner)
+                        // 2 厚度与内暗
+                        drawRect(brush = topGlow, size = Size(w, thick))
+                        drawRect(
+                            brush = bottomShade,
+                            topLeft = Offset(0f, h - thick * 0.55f),
+                            size = Size(w, thick * 0.55f)
                         )
-                )
-                Box(
-                    Modifier
-                        .size((radius + 26).dp)
-                        .align(Alignment.BottomEnd)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(p.blob2.copy(alpha = if (p.dark) 0.26f else 0.22f), Color.Transparent)
+                        // 3 一圈明暗 rim
+                        if (w > 1f && h > 1f) {
+                            drawRoundRect(
+                                brush = rim,
+                                topLeft = Offset(rimStroke / 2f, rimStroke / 2f),
+                                size = Size(w - rimStroke, h - rimStroke),
+                                cornerRadius = CornerRadius(
+                                    (radiusPx - rimStroke / 2f).coerceAtLeast(0f),
+                                    (radiusPx - rimStroke / 2f).coerceAtLeast(0f)
+                                ),
+                                style = Stroke(width = rimStroke)
                             )
-                        )
-                )
-            }
-            content()
-        }
+                        }
+                        // 4 折射收边：上沿亮线 + 下沿冷线（只在中间一段，不顶到圆角）
+                        if (refraction && w > 8f && h > 8f) {
+                            val sidePad = (radiusPx * 0.85f).coerceAtMost(w * 0.28f)
+                            val lineW = w - sidePad * 2f
+                            if (lineW > 4f) {
+                                drawRoundRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(hairTop, hairTop.copy(alpha = hairTop.alpha * 0.15f)),
+                                        startY = inset,
+                                        endY = inset + hairStroke * 2.2f
+                                    ),
+                                    topLeft = Offset(sidePad, inset),
+                                    size = Size(lineW, hairStroke),
+                                    cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
+                                )
+                                drawRoundRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            hairBottom
+                                        ),
+                                        startY = h - inset - hairStroke * 2.2f,
+                                        endY = h - inset
+                                    ),
+                                    topLeft = Offset(sidePad, h - inset - hairStroke),
+                                    size = Size(lineW, hairStroke),
+                                    cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
+                                )
+                            }
+                            // 角落两点极淡色散（比原来 40dp 的大光斑轻得多）
+                            val blob = radiusPx * 1.5f + 24.dp.toPx()
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        p.blob1.copy(alpha = if (p.dark) 0.16f else 0.20f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(0f, 0f),
+                                    radius = blob * 1.6f
+                                ),
+                                size = Size(blob, blob)
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        p.blob2.copy(alpha = if (p.dark) 0.13f else 0.14f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(w, h),
+                                    radius = blob * 1.4f
+                                ),
+                                topLeft = Offset(w - blob, h - blob),
+                                size = Size(blob, blob)
+                            )
+                        }
+                    }
+                }
+        ) { content() }
     }
+}
+
+/**
+ * 按压弹簧：按下快速收紧、松手弹性回位（曲线参照 Lumi 的玻璃按钮）。
+ * 只给出 0..1 的进度，具体怎么用（缩放、亮度）交给调用方。
+ */
+@Composable
+private fun pressProgress(interaction: MutableInteractionSource): Float {
+    val pressed by interaction.collectIsPressedAsState()
+    val spec = if (pressed) spring<Float>(dampingRatio = 0.72f, stiffness = 1500f)
+    else spring<Float>(dampingRatio = 0.40f, stiffness = 520f)
+    val v by animateFloatAsState(if (pressed) 1f else 0f, spec, label = "glassPress")
+    return v
 }
 
 /** 玻璃按钮：primary 为实心蓝，其余为半透明玻璃 */
@@ -247,9 +330,15 @@ fun GlassButton(
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val press = pressProgress(interaction)
     Box(
         modifier = modifier
             .height(height.dp)
+            .graphicsLayer {
+                scaleX = 1f - 0.035f * press
+                scaleY = 1f - 0.035f * press
+            }
             .clip(shape)
             .background(
                 if (primary)
@@ -261,10 +350,11 @@ fun GlassButton(
             )
             .border(
                 1.dp,
-                if (primary) Color.White.copy(alpha = 0.28f) else p.specular.copy(alpha = 0.7f),
+                if (primary) Color.White.copy(alpha = 0.28f + 0.10f * press)
+                else p.specular.copy(alpha = 0.70f + 0.20f * press),
                 shape
             )
-            .clickable { onClick() },
+            .clickable(interactionSource = interaction, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(

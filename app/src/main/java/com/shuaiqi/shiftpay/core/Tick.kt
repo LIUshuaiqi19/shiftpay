@@ -11,19 +11,25 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * 年份轮盘滑过一年时那一下「咔哒」。
+ * 年份轮盘滑过一年时那一下「咔哒」——按左轮手枪转轮（cylinder）的声音做的。
  *
- * 两件事按实机反馈改过：
+ * 真左轮转一格是两个动作叠在一起：棘爪从齿槽里刮过去（高频、带金属摩擦的嘶声），
+ * 紧接着定位销落进下一个凹槽（闷一点、更实的第二下）。所以这里不是单个 click，
+ * 是一组「嘶 + 叮 + 咔 + 嗒」的复合短音：
+ *  - **金属嘶声**：白噪声过一阶高通，只在开头 3.5ms，模拟钢件相互刮擦；
+ *  - **金属泛音**：3120 / 4680 / 6210 Hz 三条不谐和正弦（钟与钢片就是这种非整数倍泛音），
+ *    衰减 4—7ms，这是「金属」两个字的主要来源；
+ *  - **转轮本体**：320Hz 的闷响加一点 760Hz，给一点「有分量的铁疙瘩」的重心；
+ *  - **定位销落位**：9ms 处再来一下 1740Hz + 一点噪声，比第一下轻，让声音有「哒-嗒」的层次。
+ *
+ * 全长 48ms（以前 12ms 太短，金属泛音根本来不及出来）。手划得快时后一下会压住前一下，
+ * 连起来就是转轮越转越快那种「咔咔咔咔」。
+ *
+ * 播放通道两条都踩过坑，这里固定下来：
  *  1. **走媒体音量**（USAGE_MEDIA）。以前用 USAGE_ASSISTANCE_SONIFICATION，那是「系统音效」通道，
- *     很多手机把它关了（或者根本没开过触摸音效），App 里声音设置开到最大也一声不响；
- *  2. **不用 SoundPool + 临时文件**。SoundPool 的 load 是异步的，12ms 的短音很容易在第一下、
- *     甚至前几下都还没装好就 play 了；这里改成 AudioTrack 静态缓冲，一次写进内存，之后每次只把
- *     播放头拨回 0 再 play，没有文件、没有异步、没有「第一次没声」。
- *
- * 波形还是自己合成——网上的 click 音要么太长（像敲桌子）要么带混响，链接还会挂。
- * 12ms：一小段噪声当塑料件相碰的摩擦、2.6kHz 极短正弦当「咔」的脆声、760Hz 闷响垫底，
- * 都在 4ms 内衰干净，所以一秒能连响十几次也不糊。拨得太密时后一声盖前一声，
- * 正是密码锁那种快要连成一片的感觉。
+ *     很多手机把它关了，App 里开关开到最大也一声不响；
+ *  2. **不用 SoundPool + 临时文件**。load 是异步的，短音很容易在装好之前就被 play；这里用
+ *     AudioTrack 静态缓冲，一次写进内存，之后每次只把播放头拨回 0 再播。
  */
 object Tick {
 
@@ -82,20 +88,42 @@ object Tick {
         }
     }
 
-    /** 12ms、44.1kHz、单声道、16bit 的极小 WAV */
+    /** 48ms、44.1kHz、单声道、16bit 的一小段 WAV */
     private fun build(): ByteArray {
-        val n = (SR * 0.012).toInt()
+        val n = (SR * 0.048).toInt()
         val rnd = Random(20261224)
         val pcm = ShortArray(n)
+        // 一阶高通的状态：白噪声推过去就剩「钢件刮擦」的高频嘶
+        var hp = 0.0
+        var prev = 0.0
         for (i in 0 until n) {
             val t = i.toDouble() / SR
-            // 噪声：30 个采样点里平均一次，听起来不会像白噪声那么「沙」
-            val noise = (rnd.nextDouble() * 2 - 1) * 0.5 +
-                (rnd.nextDouble() * 2 - 1) * 0.3
-            val body = noise * exp(-t / 0.0022) * 0.55
-            val click = sin(2 * PI * 2600.0 * t) * exp(-t / 0.0014) * 0.45
-            val thump = sin(2 * PI * 760.0 * t) * exp(-t / 0.0030) * 0.22
-            val v = ((body + click + thump) * 0.8).coerceIn(-1.0, 1.0)
+
+            val w = rnd.nextDouble() * 2 - 1
+            hp = 0.92 * (hp + w - prev)
+            prev = w
+            // 第一下：棘爪刮过齿槽
+            val grit = hp * exp(-t / 0.0035) * 0.60
+
+            // 金属泛音：三条不谐和正弦，钢件那种「叮」的金属味
+            val metal =
+                sin(2 * PI * 3120.0 * t) * exp(-t / 0.0075) * 0.34 +
+                    sin(2 * PI * 4680.0 * t) * exp(-t / 0.0058) * 0.22 +
+                    sin(2 * PI * 6210.0 * t) * exp(-t / 0.0042) * 0.14
+
+            // 转轮本体：有分量的铁疙瘩
+            val body =
+                sin(2 * PI * 320.0 * t) * exp(-t / 0.0090) * 0.30 +
+                    sin(2 * PI * 760.0 * t) * exp(-t / 0.0050) * 0.12
+
+            // 定位销在 9ms 落进下一个凹槽：轻一点的第二下，做出「哒-嗒」
+            val t2 = t - 0.009
+            val lock = if (t2 > 0)
+                sin(2 * PI * 1740.0 * t2) * exp(-t2 / 0.0038) * 0.22 +
+                    (rnd.nextDouble() * 2 - 1) * exp(-t2 / 0.0022) * 0.09
+            else 0.0
+
+            val v = ((grit + metal + body + lock) * 0.72).coerceIn(-1.0, 1.0)
             pcm[i] = (v * Short.MAX_VALUE).toInt().toShort()
         }
         val bytes = ByteArray(44 + n * 2)

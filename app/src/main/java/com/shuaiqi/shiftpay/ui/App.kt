@@ -95,7 +95,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -174,7 +176,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.88"
+private const val APP_VERSION = "2.90"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1353,6 +1355,19 @@ private fun AppBody(
                 records = m
                 editing = null
                 reloadKey++
+            },
+            onClear = {
+                // 删掉这一天的记录，并把本月从「按模板铺出来的月份」降级：
+                // 否则重算时 ensureMonth 又会照循环把这一天补回来，等于没清
+                val m = records.toMutableMap()
+                m.remove(date)
+                store.saveMonth(pageYm.year, pageYm.monthValue, m)
+                store.setPatternMonth(pageYm.year, pageYm.monthValue, false)
+                markYear(date.year)
+                records = m
+                editing = null
+                reloadKey++
+                snack = "${date.monthValue}月${date.dayOfMonth}日已清空，这个月不再自动按模板补"
             }
         )
     }
@@ -1668,7 +1683,7 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                                         )
                                     )
                                 )
-                            // 液态玻璃：更透、更清，靠边缘一圈亮边和底部内阴影撑出厚度，不再铺颗粒
+                            // 液态玻璃：更透、更清，一笔画完本体 + 上沿受光 + 底部内暗 + 一圈斜向 rim
                             Look.GLASS -> Modifier
                                 .shadow(
                                     elevation = if (p.dark) 18.dp else 10.dp,
@@ -1677,16 +1692,64 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                                     spotColor = Color.Black.copy(alpha = if (p.dark) 0.50f else 0.12f)
                                 )
                                 .clip(dockShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            if (p.dark) Color.White.copy(alpha = 0.13f)
-                                            else Color.White.copy(alpha = 0.62f),
-                                            if (p.dark) Color.White.copy(alpha = 0.05f)
-                                            else Color.White.copy(alpha = 0.38f)
-                                        )
+                                .drawBehind {
+                                    val w = size.width
+                                    val h = size.height
+                                    val cr = h / 2f
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            listOf(
+                                                if (p.dark) Color.White.copy(alpha = 0.13f)
+                                                else Color.White.copy(alpha = 0.62f),
+                                                if (p.dark) Color.White.copy(alpha = 0.05f)
+                                                else Color.White.copy(alpha = 0.38f)
+                                            )
+                                        ),
+                                        cornerRadius = CornerRadius(cr, cr)
                                     )
-                                )
+                                    // 顶部厚度光
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = if (p.dark) 0.06f else 0.30f),
+                                                Color.Transparent
+                                            ),
+                                            startY = 0f,
+                                            endY = h * 0.62f
+                                        ),
+                                        size = Size(w, h * 0.62f)
+                                    )
+                                    // 底部内暗，撑出“厚度”
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = if (p.dark) 0.14f else 0.05f)
+                                            ),
+                                            startY = h * 0.70f,
+                                            endY = h
+                                        ),
+                                        topLeft = Offset(0f, h * 0.70f),
+                                        size = Size(w, h * 0.30f)
+                                    )
+                                    // 一圈斜向 rim：左上受光、右下背光
+                                    val stroke = 0.9.dp.toPx()
+                                    drawRoundRect(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = if (p.dark) 0.40f else 0.95f),
+                                                Color.White.copy(alpha = if (p.dark) 0.08f else 0.30f),
+                                                Color.White.copy(alpha = if (p.dark) 0.26f else 0.55f)
+                                            ),
+                                            start = Offset.Zero,
+                                            end = Offset(w, h)
+                                        ),
+                                        topLeft = Offset(stroke / 2f, stroke / 2f),
+                                        size = Size(w - stroke, h - stroke),
+                                        cornerRadius = CornerRadius((cr - stroke / 2f).coerceAtLeast(0f), (cr - stroke / 2f).coerceAtLeast(0f)),
+                                        style = Stroke(width = stroke)
+                                    )
+                                }
                         }
                     )
                     .then(
@@ -1714,17 +1777,8 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                     )
                     .then(
                         when (look) {
-                            // 玻璃：上沿一条亮边，往下化开，像真实玻璃的切边反光
-                            Look.GLASS -> Modifier.border(
-                                1.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (p.dark) 0.42f else 0.95f),
-                                        Color.White.copy(alpha = if (p.dark) 0.10f else 0.35f)
-                                    )
-                                ),
-                                dockShape
-                            )
+                            // 玻璃的边已经在上面一笔画完（斜向 rim），这里不再叠第二道描边
+                            Look.GLASS -> Modifier
                             Look.FROST -> Modifier.border(
                                 1.dp,
                                 Brush.verticalGradient(
@@ -6568,7 +6622,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "99", last = true)
+            IosRow("构建号", "101", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6685,7 +6739,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "99", last = true)
+            IosRow("构建号", "101", last = true)
         }
 
         IosSection(
@@ -6989,7 +7043,9 @@ private fun DayEditDialog(
     modeId: String,
     leaves: List<LeaveRule>,
     onDismiss: () -> Unit,
-    onConfirm: (DayRecord) -> Unit
+    onConfirm: (DayRecord) -> Unit,
+    // 把这天从排班里摘掉：记录删了，日历经他一格子就空着
+    onClear: (() -> Unit)? = null
 ) {
     val type = Calendar.typeOf(date, modeId)
     val isWork = type == DayType.WORK
@@ -7113,7 +7169,21 @@ private fun DayEditDialog(
             Text(" h", color = TextDim, style = IosType.subhead)
         }
 
-        Spacer(Modifier.height(20.dp))
+        if (onClear != null && rec != null) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onClear() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("清除当天排班", color = Red, style = IosType.body)
+            }
+        }
+
+        Spacer(Modifier.height(if (onClear != null && rec != null) 8.dp else 20.dp))
         Row(Modifier.fillMaxWidth()) {
             IosButton("取消", IosButtonStyle.Gray, Modifier.weight(1f)) { onDismiss() }
             Spacer(Modifier.width(10.dp))
