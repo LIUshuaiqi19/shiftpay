@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.02"
+private const val APP_VERSION = "3.03"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1624,6 +1624,29 @@ private fun LiquidBackground(settings: Settings) {
  * - 长按：胶囊长大、变透明，露出折射和彩虹衍射边，可以跟着手指在 dock 上左右跑，
  *   松手落在哪一格就切到哪一格。
  */
+/**
+ * dock 的染色，参数逐字照 Lumi 的 FloatingGlass.Navigation
+ * （lumibooks/ui/components/FloatingGlass.kt）：
+ * 颜色只有两个来源——浅色是白，深色是 #252528、顶上一档 #38383C；
+ * 不透明度也不是线性的：0→0.55 段从 0.96 一路降到 0.46（深色 +0.075），0.55→1 段再降到 0.22。
+ */
+private fun lumiNavOpacity(t: Float, dark: Boolean): Float {
+    val v = t.coerceIn(0f, 1f)
+    val middle = 0.46f + if (dark) 0.075f else 0f
+    return if (v < 0.55f) 0.96f + (middle - 0.96f) * (v / 0.55f)
+    else middle + (middle - 0.22f) * (0.55f - v) / 0.45f
+}
+
+private fun lumiNavWash(t: Float, dark: Boolean): Brush {
+    val a = lumiNavOpacity(t, dark)
+    val base = if (dark) Color(0xFF252528) else Color.White
+    return Brush.verticalGradient(
+        0f to (if (dark) Color(0xFF38383C) else base).copy(alpha = (a + 0.055f).coerceAtMost(1f)),
+        0.42f to base.copy(alpha = a),
+        1f to base.copy(alpha = (a + 0.025f).coerceAtMost(1f))
+    )
+}
+
 @Composable
 private fun GlassTabBar(
     tab: Int,
@@ -1645,13 +1668,13 @@ private fun GlassTabBar(
             .fillMaxWidth()
             .then(
                 if (compact) Modifier.padding(horizontal = 2.dp)
-                else Modifier.navigationBarsPadding().padding(horizontal = 26.dp, vertical = 8.dp)
+                else Modifier.navigationBarsPadding().padding(start = 36.dp, end = 36.dp, top = 6.dp, bottom = 10.dp)
             )
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(56.dp)
                 .pointerInput(interactive) {
                     if (!interactive) return@pointerInput
                     detectTapGestures { off ->
@@ -1707,16 +1730,15 @@ private fun GlassTabBar(
                 animationSpec = if (dragging) tween(0) else spring(dampingRatio = 0.66f, stiffness = 460f),
                 label = "dockX"
             )
-            // 胶囊留白：dock 高 64，常态上下各 9 → 高 46。
-            // 左右不能也给 9：药丸两端是半径 23 的半圆，弧线向内收，9dp 的直边留白在圆角上看着比上下宽一截。
-            // 按曲率把它收到 7（段宽减 14），四周看上去才一样厚。拖动时整体再松 1dp。
+            // 胶囊留白照 Lumi 的 dock：条高 56、内容留白 4，指示块高 48、宽 = 段宽 − 8。
+            // 拖动时整体再松 2dp。
             val density = LocalDensity.current
             val segDp = with(density) { segW.toDp() }
             val pillW by animateDpAsState(
-                if (dragging) segDp - 12.dp else segDp - 14.dp,
+                if (dragging) segDp - 6.dp else segDp - 8.dp,
                 tween(140), label = "pillW"
             )
-            val pillH by animateDpAsState(if (dragging) 48.dp else 46.dp, tween(140), label = "pillH")
+            val pillH by animateDpAsState(if (dragging) 50.dp else 48.dp, tween(140), label = "pillH")
 
             // dock 底：跟着「外观」换材质
             val look = LocalLook.current
@@ -1747,12 +1769,15 @@ private fun GlassTabBar(
                                 )
                             // 液态玻璃：照 Lumi 的配方做——真采样背景、放大 6% 当透镜、白染色很淡（0.32−0.28×通透度）、
                             // 1px 轮廓光 + 底部内阴影 + 20dp 投影。不画扫掠彩虹，Lumi 的玻璃就是干净的
+                            // 液态玻璃：照 Lumi 的 dock 做——真采样背景、染色用 Navigation 那一套参数、
+                            // 投影 14dp / α0.065、边缘一圈 0.62 的轮廓光。不画扫掠彩虹，Lumi 的玻璃是干净的
                             Look.GLASS -> Modifier
                                 .shadow(
-                                    elevation = 20.dp,
+                                    // Lumi: Shadow(radius = 14.dp, color = Black.copy(alpha = 0.065f))
+                                    elevation = 14.dp,
                                     shape = dockShape,
-                                    ambientColor = Color.Black.copy(alpha = if (p.dark) 0.22f else 0.08f),
-                                    spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.16f)
+                                    ambientColor = Color.Black.copy(alpha = 0.065f),
+                                    spotColor = Color.Black.copy(alpha = 0.065f)
                                 )
                                 .clip(dockShape)
                                 .drawBehind {
@@ -1761,33 +1786,18 @@ private fun GlassTabBar(
                                     val cr = h / 2f
                                     // 真采样：dock 身后那一条背景，放大一点边缘才有透镜感
                                     drawGlassSample(backdrop, dockPos, zoom = 1.05f)
-                                    // 表面染色：很淡，玻璃靠透出来的背景撑
-                                    val tint = backdrop.tint.coerceIn(0f, 1f)
+                                    // 表面染色：Lumi 的三段 wash，顶上一档更亮、底部一条极淡的回光
                                     drawRoundRect(
-                                        color = if (p.dark) Color(0xFF101012).copy(alpha = 0.34f - tint * 0.24f)
-                                        else Color.White.copy(alpha = 0.32f - tint * 0.28f),
+                                        brush = lumiNavWash(backdrop.tint, p.dark),
                                         cornerRadius = CornerRadius(cr, cr)
                                     )
-                                    // 上沿一道很薄的厚度光
-                                    val topHl = 7.dp.toPx()
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = if (p.dark) 0.07f else 0.16f),
-                                                Color.Transparent
-                                            ),
-                                            startY = 0f,
-                                            endY = topHl
-                                        ),
-                                        size = Size(w, topHl)
-                                    )
-                                    // 底部内阴影：玻璃的厚度压在下沿
+                                    // 底部内阴影：玻璃的厚度压在下沿（Lumi InnerShadow 4dp / 0.04 的放大版）
                                     val shade = 6.dp.toPx()
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             listOf(
                                                 Color.Transparent,
-                                                Color.Black.copy(alpha = if (p.dark) 0.08f else 0.05f)
+                                                Color.Black.copy(alpha = if (p.dark) 0.10f else 0.045f)
                                             ),
                                             startY = h - shade,
                                             endY = h
@@ -1800,9 +1810,9 @@ private fun GlassTabBar(
                                     drawRoundRect(
                                         brush = Brush.linearGradient(
                                             colors = listOf(
-                                                Color.White.copy(alpha = if (p.dark) 0.44f else 0.62f),
+                                                Color.White.copy(alpha = 0.62f),
                                                 Color.White.copy(alpha = 0.05f),
-                                                Color.White.copy(alpha = if (p.dark) 0.20f else 0.34f)
+                                                Color.White.copy(alpha = if (p.dark) 0.26f else 0.40f)
                                             ),
                                             start = Offset.Zero,
                                             end = Offset(w, h)
@@ -1869,7 +1879,7 @@ private fun GlassTabBar(
                     .offset {
                         IntOffset(
                             (cx - pillW.toPx() / 2f).roundToInt(),
-                            ((64.dp - pillH).toPx() / 2f).roundToInt()
+                            ((56.dp - pillH).toPx() / 2f).roundToInt()
                         )
                     }
                     .size(pillW, pillH)
@@ -2001,7 +2011,7 @@ private fun RowScope.DockIcon(
                 scaleY = scale
             }
         ) {
-            IosTabGlyph(glyph, active, tint, 23.dp, halo = 0f)
+            IosTabGlyph(glyph, active, tint, 24.dp, halo = 0f)
         }
     }
 }
@@ -6764,7 +6774,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "113", last = true)
+            IosRow("构建号", "114", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6881,7 +6891,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "113", last = true)
+            IosRow("构建号", "114", last = true)
         }
 
         IosSection(
