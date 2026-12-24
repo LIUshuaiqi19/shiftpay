@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.16"
+private const val APP_VERSION = "3.17"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2228,7 +2228,10 @@ private fun CalendarTab(
                 // 560ms 在 60Hz 上约 33 帧）；关掉开关时才回到带缓动的淡入淡出
                 animationSpec = tween(
                     dur,
-                    easing = if (oneShot) LinearEasing else CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
+                    // 起步冲出去、末段慢慢落定：这条曲线本身就是「高度层次」的一半，
+                    // 匀速推进最像 PPT 翻页
+                    easing = if (oneShot) CubicBezierEasing(0.28f, 0.92f, 0.06f, 1f)
+                    else CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
                 )
             ) { v, _ -> zoomProg = v }
             // 退场动画真的走完才拆：以前是调用的当下就拆，年历墙一帧内硬切消失，
@@ -2324,16 +2327,18 @@ private fun CalendarTab(
         // 年视图每一项的顶上还有 4dp 内边距，再往下才是年份标签行和那一行小历
         val blockCy = topH + with(dens) { 4.dp.toPx() } + labelH +
             (curMonthIdx / 3) * blockH + blockH / 2f
-        // 月历卡最终要被压到多小：就是「一格 / 一整张卡」
-        val fitX = (blockW / cardW).coerceIn(0.05f, 1f)
-        val fitY = (blockH / cardH).coerceIn(0.05f, 1f)
         // 进度只在 graphicsLayer 里读：读 state 会触发重建图层而不是重组整棵树，
         // 33 帧动画才不会每帧把月历和年历都重排一遍
         fun zoomZ(): Float {
             val pl = maxOf(backPull.value, dragPull)
             return if (pl > 0f) (1f - pl).coerceIn(0f, 1f) else zoomProg
         }
-        fun zoomP(): Float { val z = zoomZ(); return 1f - (1f - z) * (1f - z) }
+        // 非线性交给时间轴的缓动曲线，这里保持直给：
+        // 以前「缓动曲线 + 抛物线」两层叠在一起，末段十几帧几乎不动，看着反而像匀速撞停
+        fun zoomP(): Float = zoomZ()
+        // 年历墙的「推近」：过渡里它从稍远的位置（0.96）推到正面（1.0）。
+        // 卡片缩小的落点要按这一刻墙的实际缩放换算，不然最后一下对不齐
+        fun wallScaleOf(p: Float): Float = 0.96f + 0.04f * p
         // 双指在捏的时候，月历一律不收点击：跟手阶段 yearView 还是 false，
         // 那一段的点击原本还归月历管，手指一抬正好落在日期格上就是误触。
         // 用 derivedStateOf 是为了只在跨过这个阈值时重组一次，不是每帧
@@ -2362,14 +2367,16 @@ private fun CalendarTab(
                 .graphicsLayer {
                     // 预测返回 / 边缘拖动都由 pull 接管：手指往右拖，年视图一边缩一边淡出
                     val z = zoomZ()
-                    val p = 1f - (1f - z) * (1f - z)
+                    val p = zoomP()
                     if (oneShot) {
-                        // 年历墙不做放大：它一开始就是最终尺寸、最终位置，
-                        // 只把不透明度推上来，让整面墙像从纸背浮出来。
-                        // 那一格的位置始终不动，月历卡缩过去才可能严丝合缝地落进去
-                        scaleX = 1f; scaleY = 1f
+                        // 年历墙不放大，而是从「稍远」推到正面：0.96 → 1。
+                        // 这一点点推进是前后关系的来源——月历卡在前面缩，墙在它后面靠拢，
+                        // 两张不是平铺在同一层纸上
+                        val ws = wallScaleOf(p)
+                        scaleX = ws; scaleY = ws
                         translationX = 0f; translationY = 0f
-                        alpha = (p * 1.8f).coerceIn(0f, 1f)
+                        // 显影比卡片退场稍微滞后一点，先有卡片在动，墙再跟上
+                        alpha = ((p - 0.10f) / 0.55f).coerceIn(0f, 1f)
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
@@ -2604,13 +2611,23 @@ private fun CalendarTab(
                     // 所以画面上看到的是「这张月历被推进了年历墙里」，不是整页缩成一个小方块
                     val p = zoomP()
                     this.alpha = reveal.value *
-                        if (oneShot) (1f - p * 1.35f).coerceIn(0f, 1f) else 1f
+                        if (oneShot) (1f - p * 1.30f).coerceIn(0f, 1f) else 1f
                     if (oneShot) {
+                        // 那一格在这一刻长在哪、多大：墙还在推近，位置要跟着算，
+                        // 否则最后几帧会差出一两个像素，看着就是「叠不严」
+                        val ws = wallScaleOf(p)
+                        val bw = blockW * ws
+                        val bh = blockH * ws
+                        val bcx = geoW / 2f + ws * (blockCx - geoW / 2f)
+                        val bcy = geoH / 2f + ws * (blockCy - geoH / 2f)
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        scaleX = 1f - (1f - fitX) * p
-                        scaleY = 1f - (1f - fitY) * p
-                        translationX = p * (blockCx - cardCx)
-                        translationY = p * (blockCy - cardCy)
+                        scaleX = 1f - (1f - bw / cardW) * p
+                        scaleY = 1f - (1f - bh / cardH) * p
+                        translationX = p * (bcx - cardCx)
+                        // 中段先抬起来一点再落回：卡片不是贴着桌面平移过去，
+                        // 是被拿起来放进那一格的。p=1 时这一项归零，不影响最终对位
+                        translationY = p * (bcy - cardCy) -
+                            kotlin.math.sin(Math.PI * p).toFloat() * 10.dp.toPx()
                     }
                 }
         ) {
@@ -7395,7 +7412,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "127", last = true)
+            IosRow("构建号", "128", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7649,7 +7666,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "127", last = true)
+            IosRow("构建号", "128", last = true)
         }
 
         IosSection(
