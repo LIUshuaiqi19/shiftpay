@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.00"
+private const val APP_VERSION = "3.01"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2452,7 +2452,9 @@ private fun CalendarTab(
         // 第 4 行：节假日 / 农历 / 干支生肖
         MonthInfoCard(
             ym = ymNow,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
             enabled = monthHot
         )
         // 第 5 行：弹性空白。铺满到底，dock 再高也不会压住第 4 行；
@@ -2695,8 +2697,11 @@ private fun MonthInfoCard(
     val fests = remember(ym, Calendar.version) { Calendar.festsIn(ym) }
     // 农历只认「今天」，不是当前翻到的那个月：读者想知道的是今天初几
     val lunar = remember { Lunar.of(LocalDate.now()) }
-    GlassPanel(modifier = modifier.fillMaxWidth(), radius = 16, refraction = false, elevation = 4) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+    // 外面再包一层：这个卡片必须和月历卡同样宽。
+    // 之前只写 fillMaxWidth 时它被内容撑成了 wrap（右侧露出一条页面底色，看着像一条灰带）
+    Box(modifier.fillMaxWidth()) {
+    GlassPanel(modifier = Modifier.fillMaxWidth(), radius = 16, refraction = false, elevation = 4) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("农历", color = TextDim, fontSize = 11.sp, modifier = Modifier.width(40.dp))
                 Text(
@@ -2729,6 +2734,7 @@ private fun MonthInfoCard(
                 )
             }
         }
+    }
     }
 }
 
@@ -5721,59 +5727,13 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 last = true
             )
         }
-        // 真采样的实时预览：参数是给「按钮 / 胶囊 / dock」这类小元件的，大卡片不采样，
-        // 所以要有个地方当场看得见变化，不然调滑杆会觉得没反应
+        // 液态玻璃的手感：通透度决定染色多淡，强度管边沿折射与轮廓光。
+        // 不再放「假样品」预览块：这一页每一张卡片、返回圆钮、深色模式那一行本身就是玻璃本体，
+        // 拖滑杆的时候它们当场就变——Lumi 也是这么做的（它没有预览区）
         IosSection(
-            header = "预览",
-            footer = null
+            header = "玻璃手感",
+            footer = "这一页的卡片、返回圆钮、开关、以及首页底部那条 dock 都是玻璃本体，拖动当场就变。"
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GlassPanel(
-                        modifier = Modifier.size(44.dp),
-                        radius = 22,
-                        elevation = 8,
-                        circle = true,
-                        sample = true
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.CalendarMonth,
-                                contentDescription = null,
-                                tint = Blue,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    GlassPanel(
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        radius = 22,
-                        elevation = 8,
-                        sample = true
-                    ) {
-                        Box(
-                            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text("胶囊 / 按钮", color = TextMain, style = IosType.callout)
-                        }
-                    }
-                }
-                // 一小段 dock：真身怎么画这里就怎么画——同一个药丸、同一颗选中胶囊、同一套图标，
-                // 滑杆调的是「这个」，滑完回首页看到的就是同一块玻璃
-                DockPreview()
-            }
-        }
-
-        // 液态玻璃的手感：通透度决定染色多淡，强度管边沿折射与轮廓光
-        IosSection(header = "玻璃手感") {
             IosSliderRow(
                 label = "通透度",
                 value = settings.glassTint.toFloat(),
@@ -6577,158 +6537,6 @@ private fun SfxTrimPage(path: String, onCancel: () -> Unit, onSaved: (Long) -> U
     }
 }
 
-/**
- * 设置页里的 dock 预览：和首页那个是同一套画法（药丸底 + 选中胶囊 + 四个图标），
- * 只是尺寸缩到 56dp。滑杆动的时候能直接看出通透度和边沿折射的变化。
- */
-@Composable
-private fun DockPreview() {
-    val p = LocalPalette.current
-    val backdrop = LocalGlassBackdrop.current
-    val boost = backdrop.strength.coerceIn(0.5f, 1.5f)
-    val tint = backdrop.tint.coerceIn(0f, 1f)
-    var pos by remember { mutableStateOf(Offset.Zero) }
-    val shape = RoundedCornerShape(50)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .shadow(
-                elevation = 20.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (p.dark) 0.22f else 0.06f),
-                spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.12f)
-            )
-            .onGloballyPositioned { pos = it.positionInWindow() }
-            .clip(shape)
-            .drawBehind {
-                val w = size.width
-                val h = size.height
-                val cr = h / 2f
-                drawGlassSample(backdrop, pos, zoom = 1.05f)
-                drawRoundRect(
-                    color = if (p.dark) Color(0xFF101012).copy(alpha = (0.42f - tint * 0.34f).coerceIn(0f, 0.55f))
-                    else Color.White.copy(alpha = (0.40f - tint * 0.38f).coerceIn(0f, 0.55f)),
-                    cornerRadius = CornerRadius(cr, cr)
-                )
-                val topHl = 7.dp.toPx()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (p.dark) 0.07f else 0.14f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = topHl
-                    ),
-                    size = Size(w, topHl)
-                )
-                val shade = 6.dp.toPx()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = if (p.dark) 0.08f else 0.04f)),
-                        startY = h - shade,
-                        endY = h
-                    ),
-                    topLeft = Offset(0f, h - shade),
-                    size = Size(w, shade)
-                )
-                val stroke = 1.dp.toPx()
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (p.dark) 0.44f else 0.58f),
-                            Color.White.copy(alpha = 0.05f),
-                            Color.White.copy(alpha = if (p.dark) 0.20f else 0.30f)
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(w, h)
-                    ),
-                    topLeft = Offset(stroke / 2f, stroke / 2f),
-                    size = Size(w - stroke, h - stroke),
-                    cornerRadius = CornerRadius(
-                        (cr - stroke / 2f).coerceAtLeast(0f),
-                        (cr - stroke / 2f).coerceAtLeast(0f)
-                    ),
-                    style = Stroke(width = stroke)
-                )
-                // 边沿折射带：跟真身同一层
-                val ring = (1.8f + 1.1f * boost).dp.toPx().coerceAtMost(h * 0.30f)
-                val ringB = ring * 1.7f
-                fun rp(inset: Float) = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            Rect(inset, inset, w - inset, h - inset),
-                            CornerRadius(
-                                (cr - inset).coerceAtLeast(0.5f),
-                                (cr - inset).coerceAtLeast(0.5f)
-                            )
-                        )
-                    )
-                }
-                if (w > ringB * 2.2f && ring > 0.4f) {
-                    clipPath(rp(ringB), ClipOp.Difference) {
-                        drawGlassSample(backdrop, pos, zoom = 1.10f + 0.04f * boost)
-                    }
-                    clipPath(rp(ring * 0.85f)) {
-                        clipPath(rp(ring * 0.30f), ClipOp.Difference) {
-                            drawGlassSample(backdrop, pos, zoom = 1.16f + 0.05f * boost)
-                        }
-                    }
-                }
-            }
-    ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val segW = maxWidth / TAB_COUNT
-            // 选中胶囊：位置、颜色、彩虹边都照真身
-            Box(
-                modifier = Modifier
-                    .offset(x = 7.dp, y = 5.dp)
-                    .width(segW - 14.dp)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                lerp(p.blue, Color.White, if (p.dark) 0f else 0.86f)
-                                    .copy(alpha = if (p.dark) 0.34f else 0.92f),
-                                lerp(p.blue, Color.White, if (p.dark) 0f else 0.91f)
-                                    .copy(alpha = if (p.dark) 0.26f else 0.72f)
-                            )
-                        )
-                    )
-                    .border(
-                        1.2.dp,
-                        Brush.sweepGradient(
-                            listOf(
-                                Color(0xFF6FD8FF).copy(alpha = 0.30f),
-                                Color(0xFFFF86DC).copy(alpha = 0.24f),
-                                Color.Transparent,
-                                Color(0xFFFFD86A).copy(alpha = 0.16f),
-                                Color(0xFF6FD8FF).copy(alpha = 0.30f)
-                            )
-                        ),
-                        RoundedCornerShape(50)
-                    )
-            )
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    IosTabGlyph(IosTabIcon.Calendar, true, p.blue, 21.dp, halo = 0f)
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    IosTabGlyph(IosTabIcon.Money, false, p.dim, 21.dp, halo = 0f)
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    IosTabGlyph(IosTabIcon.Pension, false, p.dim, 21.dp, halo = 0f)
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    IosTabGlyph(IosTabIcon.Person, false, p.dim, 21.dp, halo = 0f)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
     SubPage(
@@ -6931,7 +6739,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "111", last = true)
+            IosRow("构建号", "112", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7048,7 +6856,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "111", last = true)
+            IosRow("构建号", "112", last = true)
         }
 
         IosSection(
