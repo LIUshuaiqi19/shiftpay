@@ -612,7 +612,9 @@ fun YearGrid(
     measurer: TextMeasurer? = null,
     today: LocalDate? = null,
     enabled: Boolean = true,
-    modeId: String = "cycle3"
+    modeId: String = "cycle3",
+    // 一行小历的真实高度：一镜到底要按月历卡精确缩到这一格，不能靠 dp 估
+    onRowH: ((Int) -> Unit)? = null
 ) {
     // 量字器整个年视图共用一个：1—31 号 × 三种样式，全局就 90 来个组合，
     // 滑到新年份时全部命中缓存，不用再一遍遍 measure（之前滚到新一年会顿一下就是这里）
@@ -624,7 +626,8 @@ fun YearGrid(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 8.dp)
+                    .onSizeChanged { onRowH?.invoke(it.height) },
                 verticalAlignment = Alignment.Top
             ) {
                 for (c in 0 until 3) {

@@ -188,7 +188,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.12"
+private const val APP_VERSION = "3.13"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2188,11 +2188,10 @@ private fun CalendarTab(
     // 实验室里关掉「一镜到底」时只保留淡入淡出（缩放权重归零），仍然不闪。
     val oneShot = settings.labOneShot
     var zoomProg by remember { mutableFloatStateOf(if (yearView) 1f else 0f) }
-    // 「一镜到底」的落点：当前这一月在年视图里那一小块的相对位置（3 列 × 4 行）。
-    // 年视图就从这里以 0.55 倍长出来，看起来像月历卡被拽成了年历墙上的那一个月
+    // 「一镜到底」的落点：当前这一月在年视图里那一小格。
+    // 尺寸和位置都不许估——估出来的落点会让月历卡缩到错误的地方，
+    // 所以下面在布局里把顶栏/栅格的真实高度量出来，再用同一套矩形推两张层
     val curMonthIdx = (ymNow.monthValue - 1).coerceIn(0, 11)
-    val monthOriginX = ((curMonthIdx % 3) + 0.5f) / 3f
-    val monthOriginY = 0.30f + ((curMonthIdx / 3) + 0.5f) * 0.155f
     // 边缘右滑返回时手指拉出来的进度（左边缘拖动 = 把镜头拉回来）。
     // 系统预测返回给的是 backPull，自带返回手势给的是 dragPull，取两者大的那个。
     var dragPull by remember { mutableFloatStateOf(0f) }
@@ -2223,8 +2222,12 @@ private fun CalendarTab(
             animate(
                 initialValue = zoomProg,
                 targetValue = target,
-                // 非线性：起步快、末段慢慢收，比匀速更像镜头在推
-                animationSpec = tween(dur, easing = CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f))
+                // 一镜到底走线性时间，非线性交给那两条抛物线（每帧都有实打实的变化，
+                // 560ms 在 60Hz 上约 33 帧）；关掉开关时才回到带缓动的淡入淡出
+                animationSpec = tween(
+                    dur,
+                    easing = if (oneShot) LinearEasing else CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
+                )
             ) { v, _ -> zoomProg = v }
         }
         // 退场动画结束就把年视图那层拆掉：它是一整排年份的 LazyColumn，
@@ -2237,7 +2240,7 @@ private fun CalendarTab(
             "ZOOM", "yearView=$yearView oneShot=$oneShot from=%.2f monthHot=$monthHot yearHot=$yearHot menu=$menuOpen"
                 .format(zoomProg)
         )
-        zoomTo(if (yearView) 1f else 0f, if (oneShot) 440 else 190)
+        zoomTo(if (yearView) 1f else 0f, if (oneShot) 560 else 190)
     }
     // 预测返回松手 / 取消时 backPull 会归零。若这一下真的退回了月历，就直接落位：
     // 否则年视图会先弹回 1 再动画回 0，看着像闪一下。
@@ -2290,7 +2293,38 @@ private fun CalendarTab(
             )
     ) {
         IosTopHaze(height = 210.dp)
-      Box(Modifier.fillMaxSize()) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 两张层要共用同一个矩形，交接那一刻才严丝合缝：
+        // 月历卡一路缩成「年历墙上这一月」那一格，年视图就从那一格一路长到全屏。
+        // 高度都不写死，全部从布局里量（onSizeChanged 给的尺寸不受 graphicsLayer 缩放影响）
+        val dens = LocalDensity.current
+        var hActions by remember { mutableIntStateOf(0) }
+        var hSwitch by remember { mutableIntStateOf(0) }
+        var hYTop by remember { mutableIntStateOf(0) }
+        var hYLabel by remember { mutableIntStateOf(0) }
+        var hYBlock by remember { mutableIntStateOf(0) }
+        val geoW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val geoH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        // 月历卡：左右各 16dp 内边距，卡高是定死的 MONTH_CARD_H，顶在第二行下面 6dp
+        val cardW = (geoW - with(dens) { 32.dp.toPx() }).coerceAtLeast(1f)
+        val cardH = with(dens) { MONTH_CARD_H.toPx() }.coerceAtLeast(1f)
+        val cardCx = geoW / 2f
+        val cardCy = hActions + hSwitch + with(dens) { 6.dp.toPx() } + cardH / 2f
+        // 年视图那一格：年历墙左右各 8dp，3 列等分；行高就是一块小历的高度
+        val blockW = ((geoW - with(dens) { 16.dp.toPx() }) / 3f).coerceAtLeast(1f)
+        val blockH = (if (hYBlock > 0) hYBlock.toFloat() else with(dens) { 116.dp.toPx() }).coerceAtLeast(1f)
+        val topH = if (hYTop > 0) hYTop.toFloat() else with(dens) { 104.dp.toPx() }
+        val labelH = if (hYLabel > 0) hYLabel.toFloat() else with(dens) { 18.dp.toPx() }
+        val blockCx = with(dens) { 8.dp.toPx() } + (curMonthIdx % 3 + 0.5f) * blockW
+        // 年视图每一项的顶上还有 4dp 内边距，再往下才是年份标签行和那一行小历
+        val blockCy = topH + with(dens) { 4.dp.toPx() } + labelH +
+            (curMonthIdx / 3) * blockH + blockH / 2f
+        // 月历卡最终要被压到多小：就是「一格 / 一整张卡」
+        val fitX = (blockW / cardW).coerceIn(0.05f, 1f)
+        val fitY = (blockH / cardH).coerceIn(0.05f, 1f)
+        val pivotBlockX = (blockCx / geoW).coerceIn(0f, 1f)
+        val pivotBlockY = (blockCy / geoH).coerceIn(0f, 1f)
+        val pivotCardY = (cardCy / geoH).coerceIn(0f, 1f)
         if (yearBuilt) {
         Box(
             Modifier
@@ -2301,14 +2335,19 @@ private fun CalendarTab(
                     val z = if (pull > 0f) (1f - pull).coerceIn(0f, 1f) else zoomProg
                     // 抛物线进度：1-(1-z)^2。起步猛、末段收，跟匀速直线不是一回事
                     val p = 1f - (1f - z) * (1f - z)
-                    alpha = (p * 1.25f).coerceIn(0f, 1f)
                     if (oneShot) {
-                        // 从「当月那一小块」的位置长到全屏：缩放原点压在年历墙上那个月上
-                        transformOrigin = TransformOrigin(monthOriginX, monthOriginY)
-                        scaleX = 0.55f + 0.45f * p
-                        scaleY = scaleX
-                        translationY = 26.dp.toPx() * (1f - p)
-                        translationX = 0f
+                        // 起点：缩放原点压在年历墙上「这一月」那一格的中心，
+                        // 倍率取 月历卡/那一格，于是 p=0 时这一格和月历卡一模一样大小。
+                        // 平移再把这一格搬到月历卡原来的位置，两张内容在整段动画里完全重合
+                        transformOrigin = TransformOrigin(pivotBlockX, pivotBlockY)
+                        scaleX = fitX + (1f - fitX) * p
+                        scaleY = fitY + (1f - fitY) * p
+                        translationX = (1f - p) * (cardCx - blockCx)
+                        translationY = (1f - p) * (cardCy - blockCy)
+                        // 前三分之一先不显形：那一段是月历卡自己在缩成这一格。
+                        // 等它缩到位（p≈0.45）年视图才接手，交接那一刻两张的矩形完全一样，
+                        // 所以看不出换人——这就是「正好出现的时候月的大小和当前的一致」
+                        alpha = ((p - 0.36f) / 0.12f).coerceIn(0f, 1f)
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
@@ -2384,7 +2423,8 @@ private fun CalendarTab(
                 yFirst = yFirst,
                 yLast = yLast,
                 onStep = { shownYear = it },
-                enabled = yearHot
+                enabled = yearHot,
+                onH = { hYTop = it }
             )
             // 点箭头时把列表滚过去；手指滚动本身不经过 shownYear
             LaunchedEffect(shownYear) {
@@ -2435,7 +2475,9 @@ private fun CalendarTab(
                         measurer = sharedMeasurer,
                         today = today,
                         enabled = yearHot,
-                        modeId = settings.modeId
+                        modeId = settings.modeId,
+                        onLabelH = { if (i % 4 == 0) hYLabel = it },
+                        onRowH = { hYBlock = it }
                     )
                 }
             }
@@ -2471,24 +2513,31 @@ private fun CalendarTab(
                     val z = if (pull > 0f) (1f - pull).coerceIn(0f, 1f) else zoomProg
                     // 和年视图同一条抛物线，方向相反：月历先快速收进去，末段慢慢让位
                     val p = 1f - (1f - z) * (1f - z)
-                    alpha = (1f - p * 1.20f).coerceIn(0f, 1f)
-                    // 完全退场后整层平移出屏：graphicsLayer 的位移同样参与命中测试，
-                    // 这样它连“空手不消费但仍在命中树里”的机会都没有，且不触发布局
-                    translationX = if (z > 0.999f) -8000.dp.toPx() else 0f
                     if (oneShot) {
-                        // 以月历卡中心为原点整体缩小：像被双指按进屏幕里
-                        transformOrigin = TransformOrigin(0.5f, 0.42f)
-                        scaleX = 1f - 0.16f * p
-                        scaleY = scaleX
-                        translationY = -14.dp.toPx() * p
+                        // 以月历卡中心为原点，一路缩到「年历墙上这一月」那一格的大小，
+                        // 同时把中心挪到那一格的中心：整段动画里它的轮廓和年视图那一格完全重合
+                        transformOrigin = TransformOrigin(0.5f, pivotCardY)
+                        scaleX = 1f - (1f - fitX) * p
+                        scaleY = 1f - (1f - fitY) * p
+                        translationX = if (z > 0.999f) -8000.dp.toPx() else p * (blockCx - cardCx)
+                        translationY = p * (blockCy - cardCy)
+                        // 早点退干净：整页吸进那一格的中间态如果太清楚，
+                        // 顶栏、说明行会挤成一团，所以边缩边化掉，只留个轮廓给年视图接手
+                        alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
+                        // 完全退场后整层平移出屏：graphicsLayer 的位移同样参与命中测试，
+                        // 这样它连“空手不消费但仍在命中树里”的机会都没有，且不触发布局
+                        translationX = if (z > 0.999f) -8000.dp.toPx() else 0f
+                        alpha = (1f - p * 1.20f).coerceIn(0f, 1f)
                     }
                 }
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
         // 第 1 行：功能按钮（人名 / 年 / 今 / ⋯）
+        // 外面套 Box 只为量高度：一镜到底要把月历卡准确落到年视图那一格上
+        Box(Modifier.fillMaxWidth().onSizeChanged { hActions = it.height }) {
         MonthActions(
             onYear = { shownYear = ymNow.year; onYearView(true) },
             onToday = {
@@ -2499,8 +2548,10 @@ private fun CalendarTab(
             onMore = { menuOpen = true },
             enabled = monthHot
         )
+        }
         // 第 2 行：左右切换年月（点年月弹年份轮盘）
         // 月份标题自己读 pager.currentPage，滚动时只有这一小块重组
+        Box(Modifier.fillMaxWidth().onSizeChanged { hSwitch = it.height }) {
         MonthSwitcher(
             pager = pager,
             months = months,
@@ -2512,6 +2563,7 @@ private fun CalendarTab(
                 if (i >= 0) jumpToIndex(i)
             }
         )
+        }
         // 第 3 行：固定高度的月历卡。只有这一块吃横滑 = 翻月，
         // 别的行不挂 pager，手势就不会互相抢
         Box(
@@ -2638,10 +2690,11 @@ private fun YearTopBar(
     yFirst: Int,
     yLast: Int,
     onStep: (Int) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onH: ((Int) -> Unit)? = null
 ) {
     val y = topYear.value
-    Column {
+    Column(Modifier.onSizeChanged { onH?.invoke(it.height) }) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2682,14 +2735,18 @@ private fun YearBlock(
     today: LocalDate,
     enabled: Boolean = true,
     // 传给小历，决定周六要不要跟着周日一起变蓝（单休/大小周只变周日）
-    modeId: String = "cycle3"
+    modeId: String = "cycle3",
+    // 两处实测高度：年份标签行、一行小历。一镜到底的落点全靠它们定位
+    onLabelH: ((Int) -> Unit)? = null,
+    onRowH: ((Int) -> Unit)? = null
 ) {
     Column(Modifier.fillMaxWidth().padding(top = if (row == 0) 4.dp else 0.dp)) {
         if (row == 0) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .onSizeChanged { onLabelH?.invoke(it.height) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -2711,7 +2768,7 @@ private fun YearBlock(
         YearGrid(
             year = year, current = current, onPick = onPick,
             row = row, measurer = measurer, today = today, enabled = enabled,
-            modeId = modeId
+            modeId = modeId, onRowH = onRowH
         )
     }
 }
@@ -7293,7 +7350,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "123", last = true)
+            IosRow("构建号", "124", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7547,7 +7604,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "123", last = true)
+            IosRow("构建号", "124", last = true)
         }
 
         IosSection(
