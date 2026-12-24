@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.05"
+private const val APP_VERSION = "3.07"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -3277,7 +3277,7 @@ private fun SettleTab(
         }
 
         IosSection(
-            header = "固定收入与补贴",
+            header = "固定收入",
             footer = "带铅笔的行可以点开改数字。夜班个数、加班工时、缺勤缺额都是日历算出来的，这里改不了——要改天数就去日历点那一天换班次，这边自动跟着变。"
         ) {
             settings.payItems.filter { it.kind == "in" }.forEach { it2 ->
@@ -3318,17 +3318,58 @@ private fun SettleTab(
                     )
                 }
             }
-            EditRow("高温补贴", "¥${String.format("%.2f", s.hotPay)}", last = true) {
+            EditRow("高温补贴", "¥${String.format("%.2f", s.hotPay)}") {
                 target = EditTarget(
                     "hot", "高温补贴",
                     "六到九月按这个数发；其他月份不计发，所以上面是 ¥0.00。",
                     settings.hotSub, max = 1500.0, step = 10.0
                 )
             }
+            // 自填的其他收入 / 支出并进这张卡：奖金、餐补、罚款、垫付都在这里直接加、直接删，
+            // 不再单开一张「其他收入 / 支出」
+            extras.forEach { e ->
+                IosRow(
+                    label = e.name,
+                    value = (if (e.income) "+" else "−") + "¥" + String.format("%.2f", e.amount),
+                    valueColor = if (e.income) Green else Red,
+                    tail = {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable { onExtras(extras.filterNot { it.id == e.id }) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Close, null, tint = TextDim, modifier = Modifier.size(13.dp))
+                        }
+                    }
+                )
+                IosDivider(16.dp)
+            }
+            if (extras.isEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("奖金、餐补、罚款、垫付都能记一条", color = TextDim, style = IosType.footnote)
+                }
+                IosDivider(16.dp)
+            }
+            IosRow(
+                label = "添加一条",
+                labelColor = Blue,
+                last = true,
+                onClick = { adding = true },
+                tail = {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Filled.Add, null, tint = Blue, modifier = Modifier.size(18.dp))
+                }
+            )
         }
 
         IosSection(
-            header = "扣款 · 社保公积金",
+            header = "社保公积金",
             footer = "社保公积金合计数由各个子项加起来，在「薪资设置 → 社保与公积金」里拆开改；点合计那一行也能直接进那个页面。"
         ) {
             settings.socialItems.forEach { it2 ->
@@ -3405,55 +3446,9 @@ private fun SettleTab(
             }
         }
 
-        IosSection(
-            header = "其他收入 / 支出",
-            footer = "自填项只加在下面的「最终到手」，不改上面按规则算出来的工资和时间池。"
-        ) {
-            if (extras.isEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("奖金、餐补、罚款、垫付都能记一条", color = TextDim, style = IosType.footnote)
-                }
-                IosDivider(16.dp)
-            } else {
-                extras.forEach { e ->
-                    IosRow(
-                        label = e.name,
-                        value = (if (e.income) "+" else "−") + "¥" + String.format("%.2f", e.amount),
-                        valueColor = if (e.income) Green else Red,
-                        tail = {
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onExtras(extras.filterNot { it.id == e.id }) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Close, null, tint = TextDim, modifier = Modifier.size(13.dp))
-                            }
-                        }
-                    )
-                    IosDivider(16.dp)
-                }
-            }
-            IosRow(
-                label = "添加一条",
-                labelColor = Blue,
-                last = true,
-                onClick = { adding = true },
-                tail = {
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Filled.Add, null, tint = Blue, modifier = Modifier.size(18.dp))
-                }
-            )
-        }
-
         val inc = extras.filter { it.income }.sumOf { it.amount }
         val dec = extras.filterNot { it.income }.sumOf { it.amount }
-        IosSection(header = "最终到手") {
+        IosSection(header = "到手") {
             IosRow("其他收入", "+¥" + String.format("%.2f", inc), valueColor = Green)
             IosRow("其他支出", "−¥" + String.format("%.2f", dec), valueColor = Red)
             IosRow(
@@ -3912,7 +3907,7 @@ private fun PensionTab(settings: Settings, onSettings: (Settings) -> Unit) {
             )
         }
 
-        IosSection(header = "怎么算出来的") {
+        IosSection(header = "算法") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
                     "① 基础养老金 =（计发基数 × a + 计发基数 × 平均指数）÷ 2 × 缴费年限 × 1%",
@@ -3998,7 +3993,7 @@ private fun MeTab(
             Spacer(Modifier.height(18.dp))
         }
 
-        IosSection(header = "工资与班次") {
+        IosSection(header = "工资") {
             IosRow(
                 "薪资设置",
                 value = if (settings.fixed > 0) "固定项 ¥${String.format("%,.0f", settings.fixed)}" else "待填写",
@@ -4415,7 +4410,7 @@ private fun SubSalary(settings: Settings, onSettings: (Settings) -> Unit, onBack
 
     SubPage("薪资架构", onBack) {
         IosSection(
-            header = "薪资架构 · 固定收入",
+            header = "薪资架构",
             footer = "只放工资性的固定部分，加起来 ¥${String.format("%,.2f", incomeSum)}，请假缺勤都不打折。补贴、社保拆到下面单独两栏。"
         ) {
             income.forEachIndexed { i, it ->
@@ -5479,7 +5474,7 @@ private fun SubRules(
             IosRow("可回溯范围", "该年月起", last = true)
         }
 
-        IosSection(header = "今天起 8 天") {
+        IosSection(header = "近 8 天") {
             for (i in 0 until 8) {
                 val d = today.plusDays(i.toLong())
                 val s = shiftOn(settings, d)
@@ -5640,7 +5635,7 @@ private fun LeaveEditSheet(
         )
         Spacer(Modifier.height(14.dp))
 
-        IosSection(header = "符号与名称", footer = if (dup) "这个符号已经有了，换一个。" else "符号最多 3 个字，导入表格里认的就是它。") {
+        IosSection(header = "符号", footer = if (dup) "这个符号已经有了，换一个。" else "符号最多 3 个字，导入表格里认的就是它。") {
             IosFieldRow("符号", code, decimal = false) { code = it.take(3) }
             IosFieldRow("名称", name, decimal = false, last = true) { name = it.take(6) }
         }
@@ -5657,7 +5652,7 @@ private fun LeaveEditSheet(
         }
 
         if (paid) {
-            IosSection(header = "计薪比例") {
+            IosSection(header = "比例") {
                 Row(
                     modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -6621,7 +6616,7 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
             )
         }
 
-        IosSection(header = "它们到底是什么") {
+        IosSection(header = "名词") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text("预测返回", color = TextMain, style = IosType.footnote.copy(fontWeight = FontWeight.SemiBold))
                 Spacer(Modifier.height(3.dp))
@@ -6766,7 +6761,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "116", last = true)
+            IosRow("构建号", "118", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6786,7 +6781,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                 }
             }
         }
-        IosSection(header = "算钱规则") {
+        IosSection(header = "规则") {
             IosRow("固定项", "不打折")
             IosRow("加班", "1.5 / 2 / 3 倍分池")
             IosRow("计薪时薪", "可锁固定值，留 0 按底薪自动")
@@ -6883,7 +6878,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "116", last = true)
+            IosRow("构建号", "118", last = true)
         }
 
         IosSection(
@@ -6955,7 +6950,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             }
         }
 
-        IosSection(header = "这一版改了什么") {
+        IosSection(header = "本版") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 listOf(
                     "首页改成五行：按钮 / 年月 / 月历 / 农历节假日 / 空白，dock 不再压内容",
@@ -7102,7 +7097,7 @@ private fun SubDisclaimer(onBack: () -> Unit) {
         "9. 因使用本工具产生的任何争议、损失，作者不承担责任。继续用就表示你认这一条。"
     )
     SubPage("免责声明", onBack) {
-        IosSection(header = "用之前请知道") {
+        IosSection(header = "须知") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 items.forEachIndexed { i, line ->
                     Text(line, color = TextMain, style = IosType.footnote)

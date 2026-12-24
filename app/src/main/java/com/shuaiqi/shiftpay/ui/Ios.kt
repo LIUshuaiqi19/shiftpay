@@ -199,24 +199,28 @@ fun IosRoundButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, IosMotion.press, label = "roundBtn")
-    GlassPanel(
+    // 圆钮要的是「一眼看清」，不是玻璃：实底圆片 + 一圈细边，
+    // 压在插画、照片、深色背景上都一样清楚。按下只轻微缩放
+    val rp = LocalPalette.current
+    Box(
         modifier = Modifier
             .size(size)
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(
+                6.dp,
+                CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (rp.dark) 0.30f else 0.05f),
+                spotColor = Color.Black.copy(alpha = if (rp.dark) 0.36f else 0.10f)
+            )
+            .clip(CircleShape)
+            .background(if (rp.dark) rp.card2 else Color.White)
+            .border(0.7.dp, if (rp.dark) rp.line else Color.White.copy(alpha = 0.85f), CircleShape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
-            ),
-        radius = (size.value / 2).toInt(),
-        shadow = true,
-        elevation = 8,
-        refraction = false,
-        circle = true,
-        sample = true,
-        // 圆钮压在插画/照片上会整块透下去，箭头看不清：染色里掺一点箭头自己的颜色
-        washTint = tint
+            )
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(10.dp, 17.dp)) {
@@ -398,26 +402,127 @@ fun IosSection(
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        header?.let {
-            Text(
-                it,
-                color = TextDim,
-                style = IosType.sectionHeader,
-                modifier = Modifier.padding(start = 0.dp, bottom = 7.dp)
-            )
-        }
+    var help by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         GlassPanel(modifier = Modifier.fillMaxWidth(), radius = 14, refraction = false, shadow = false) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { content() }
+            Column(Modifier.fillMaxWidth()) {
+                // 栏目标题放进卡片里，行尾一个小问号：说明文字平时不占地方，点了才在卡片下面展开
+                if (header != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            header,
+                            color = TextDim,
+                            style = IosType.sectionHeader,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (footer != null) {
+                            SectionHelpDot(active = help) { help = !help }
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { content() }
+            }
         }
-        footer?.let {
-            Text(
-                it,
-                color = TextDim,
-                style = IosType.caption,
-                modifier = Modifier.padding(start = 0.dp, end = 0.dp, top = 7.dp)
+    }
+    if (help && footer != null) {
+        SectionHelpDialog(title = header.orEmpty(), body = footer) { help = false }
+    }
+}
+
+/** 问号点出来的居中说明弹窗：标题 + 一段小字 + 一个「知道了」，点外面也能关 */
+@Composable
+private fun SectionHelpDialog(title: String, body: String, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .padding(horizontal = 32.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (p.dark) p.card2 else Color.White)
+                    // 吃掉卡内的点击，别穿透到遮罩去关窗
+                    .pointerInput(Unit) { detectTapGestures { } },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (title.isNotBlank()) {
+                    Text(
+                        title,
+                        color = TextMain,
+                        style = IosType.headline,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)
+                    )
+                }
+                Text(
+                    body,
+                    color = TextDim,
+                    style = IosType.footnote,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(p.hairline)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("知道了", color = Blue, fontSize = 17.sp)
+                }
+            }
+        }
+    }
+}
+
+/** 栏目里那个小问号：平时只是描边，点开成实心，说明文字随之在卡片下面出现 */
+@Composable
+private fun SectionHelpDot(active: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .size(17.dp)
+            .clip(CircleShape)
+            .background(if (active) p.text.copy(alpha = 0.14f) else Color.Transparent)
+            .border(
+                0.9.dp,
+                p.text.copy(alpha = if (active) 0.40f else 0.22f),
+                CircleShape
             )
-        }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "?",
+            color = TextDim,
+            style = IosType.caption2,
+            modifier = Modifier.padding(top = 0.5.dp)
+        )
     }
 }
 

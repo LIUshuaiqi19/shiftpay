@@ -11,8 +11,8 @@ android {
         applicationId = "com.shuaiqi.shiftpay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 116
-        versionName = "3.05"
+        versionCode = 118
+        versionName = "3.07"
     }
 
     signingConfigs {
