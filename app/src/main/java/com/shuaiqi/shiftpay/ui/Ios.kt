@@ -424,7 +424,7 @@ fun IosDivider(inset: Dp = 16.dp) {
 
 /** 自绘细线 chevron：2dp 圆头，比字体里的 › 更薄更接近 iOS */
 @Composable
-fun IosChevron(tint: Color = TextDim.copy(alpha = 0.5f)) {
+fun IosChevron(tint: Color = TextDim.copy(alpha = 0.70f)) {
     Canvas(Modifier.size(width = 9.dp, height = 15.dp)) {
         val stroke = 1.8.dp.toPx()
         drawLine(
@@ -808,7 +808,7 @@ fun NumRow(
             Spacer(Modifier.width(7.dp))
             Icon(
                 Icons.Outlined.Edit, contentDescription = "可修改",
-                tint = TextDim.copy(alpha = 0.5f), modifier = Modifier.size(14.dp)
+                tint = TextDim.copy(alpha = 0.70f), modifier = Modifier.size(14.dp)
             )
         }
     )
@@ -918,7 +918,7 @@ fun NumSheet(
                         if (typed.isEmpty()) {
                             Text(
                                 "直接输入 $suffix",
-                                color = TextDim.copy(alpha = 0.55f), fontSize = 15.sp, maxLines = 1
+                                color = TextDim.copy(alpha = 0.74f), fontSize = 15.sp, maxLines = 1
                             )
                         }
                         inner()
@@ -1136,7 +1136,7 @@ fun TextSheet(
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (text.isEmpty()) {
-                            Text(placeholder, color = TextDim.copy(alpha = 0.55f), fontSize = 15.sp, maxLines = 1)
+                            Text(placeholder, color = TextDim.copy(alpha = 0.74f), fontSize = 15.sp, maxLines = 1)
                         }
                         inner()
                     }

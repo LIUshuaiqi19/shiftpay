@@ -719,8 +719,8 @@ private fun DetailTable(s: YearStat) {
             IosRow(
                 label = "${m.month} 月",
                 value = if (m.active) statsMoney(m.net) else "未录入",
-                valueColor = if (m.active) Green else TextDim.copy(alpha = 0.5f),
-                labelColor = if (m.active) TextMain else TextDim.copy(alpha = 0.6f),
+                valueColor = if (m.active) Green else TextDim.copy(alpha = 0.70f),
+                labelColor = if (m.active) TextMain else TextDim.copy(alpha = 0.78f),
                 height = 52.dp,
                 last = i == list.lastIndex,
                 tail = {

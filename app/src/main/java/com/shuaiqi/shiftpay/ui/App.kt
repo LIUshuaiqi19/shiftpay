@@ -176,7 +176,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.91"
+private const val APP_VERSION = "2.92"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -3453,7 +3453,7 @@ private fun TaxSheet(
                         if (text.isEmpty()) {
                             Text(
                                 String.format("%.2f", auto),
-                                color = TextDim.copy(alpha = 0.55f), fontSize = 16.sp, maxLines = 1
+                                color = TextDim.copy(alpha = 0.74f), fontSize = 16.sp, maxLines = 1
                             )
                         }
                         inner()
@@ -3506,7 +3506,7 @@ private fun EditRow(
             Icon(
                 Icons.Outlined.Edit,
                 contentDescription = "可修改",
-                tint = TextDim.copy(alpha = 0.5f),
+                tint = TextDim.copy(alpha = 0.70f),
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -3858,7 +3858,7 @@ private fun PensionNote(text: String) {
                 .padding(top = 6.dp)
                 .size(5.dp)
                 .clip(CircleShape)
-                .background(TextDim.copy(alpha = 0.55f))
+                .background(TextDim.copy(alpha = 0.74f))
         )
         Spacer(Modifier.width(9.dp))
         Text(text, color = TextDim, style = IosType.caption2)
@@ -4232,7 +4232,7 @@ private fun ClearDataSheet(
                     ) {
                         Text(
                             "${m}月",
-                            color = if (has) Blue else TextDim.copy(alpha = 0.55f),
+                            color = if (has) Blue else TextDim.copy(alpha = 0.74f),
                             fontSize = 14.sp
                         )
                     }
@@ -4479,7 +4479,7 @@ private fun SubSalary(settings: Settings, onSettings: (Settings) -> Unit, onBack
                     Spacer(Modifier.width(7.dp))
                     Icon(
                         Icons.Outlined.Edit, contentDescription = "可修改",
-                        tint = TextDim.copy(alpha = 0.5f), modifier = Modifier.size(14.dp)
+                        tint = TextDim.copy(alpha = 0.70f), modifier = Modifier.size(14.dp)
                     )
                 }
             )
@@ -4646,7 +4646,7 @@ private fun PayItemRow(
             Spacer(Modifier.width(6.dp))
             Icon(
                 Icons.Outlined.Edit, contentDescription = "可修改",
-                tint = TextDim.copy(alpha = 0.45f), modifier = Modifier.size(13.dp)
+                tint = TextDim.copy(alpha = 0.62f), modifier = Modifier.size(13.dp)
             )
         }
         Spacer(Modifier.width(4.dp))
@@ -4823,7 +4823,7 @@ private fun SubShifts(
                         if (round > 0) {
                             Text(
                                 "→",
-                                color = TextDim.copy(alpha = 0.6f),
+                                color = TextDim.copy(alpha = 0.78f),
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(horizontal = 2.dp)
                             )
@@ -5036,7 +5036,7 @@ private fun CanvasShiftRow(
             Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Outlined.Schedule, contentDescription = "选时段",
-                tint = TextDim.copy(alpha = 0.45f), modifier = Modifier.size(12.dp)
+                tint = TextDim.copy(alpha = 0.62f), modifier = Modifier.size(12.dp)
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -6646,7 +6646,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "102", last = true)
+            IosRow("构建号", "103", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6763,7 +6763,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "102", last = true)
+            IosRow("构建号", "103", last = true)
         }
 
         IosSection(
@@ -7124,7 +7124,7 @@ private fun DayEditDialog(
             Spacer(Modifier.width(8.dp))
             Text(
                 if (leave.isEmpty()) "点一个就记成带薪/不带薪假" else "已记 ${leaveRule?.name ?: leave}",
-                color = if (leave.isEmpty()) TextDim.copy(alpha = 0.6f) else LEAVE_PAID,
+                color = if (leave.isEmpty()) TextDim.copy(alpha = 0.78f) else LEAVE_PAID,
                 style = IosType.caption2
             )
         }
@@ -7184,7 +7184,7 @@ private fun DayEditDialog(
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterEnd) {
                         if (hoursTxt.isEmpty()) {
-                            Text("手输工时", color = TextDim.copy(alpha = 0.55f), fontSize = 15.sp, maxLines = 1)
+                            Text("手输工时", color = TextDim.copy(alpha = 0.74f), fontSize = 15.sp, maxLines = 1)
                         }
                         inner()
                     }
@@ -7310,7 +7310,7 @@ private fun NumStepPill(text: String, enabled: Boolean = true, onClick: () -> Un
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text, color = if (enabled) Blue else TextDim.copy(alpha = 0.5f),
+            text, color = if (enabled) Blue else TextDim.copy(alpha = 0.70f),
             fontSize = 18.sp, fontWeight = FontWeight.Medium
         )
     }

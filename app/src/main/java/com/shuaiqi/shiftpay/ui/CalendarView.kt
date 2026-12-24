@@ -1,6 +1,14 @@
 package com.shuaiqi.shiftpay.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -340,7 +348,7 @@ private fun CanvasGrid(
     val totalH = (ROW_H + rowGap) * rows
 
     val ink = p.text
-    val dimInk = p.text.copy(alpha = 0.26f)
+    val dimInk = p.text.copy(alpha = 0.42f)
     val holidayInk = red
     val todayInk = p.blue
     val weekendInk = p.blue
@@ -349,10 +357,13 @@ private fun CanvasGrid(
     val emptyFill = p.fill.copy(alpha = if (p.dark) 0.45f else 0.7f)
     val amber = Amber
 
+    // 今天改成「整格呼吸」：外面套一层，叠一块跟着心跳明暗的描边，
+    // 不再在日期底下画小横杠（那个太细，一眼扫不到）。呼吸只改图层的 alpha，
+    // 不会让这 42 格每帧重绘。
+    Box(Modifier.fillMaxWidth().height(totalH)) {
     Canvas(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(totalH)
+            .matchParentSize()
             // 一格一个命中区，直接按坐标反算行列；格子是这里画的，边界不会错
             .pointerInput(ym, days, leading, rows, enabled) {
                 if (!enabled) return@pointerInput
@@ -473,19 +484,6 @@ private fun CanvasGrid(
                     topLeft = Offset(blockLeft + edge, dateY)
                 )
 
-                // 今天：日期底下一根短下划线（以前在日期行下面，现在跟着日期走）
-                if (today == date) {
-                    val w = cw * TODAY_UNDER_RATIO
-                    val y = dateY + dt.size.height - 0.5.dp.toPx()
-                    drawLine(
-                        color = if (hasBlock) dateInk else todayInk,
-                        start = Offset(blockLeft + (cw - w) / 2f - padH, y),
-                        end = Offset(blockLeft + (cw + w) / 2f - padH, y),
-                        strokeWidth = 1.6.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-
                 // 加班小时数：下到第二行右端。原来它在日期那一行的右端，
                 // 正好跟新的倍数徽章抢同一块地方，只能让一个走。
                 val ot = rec?.ot ?: 0.0
@@ -584,6 +582,8 @@ private fun CanvasGrid(
                 }
             }
         }
+    }
+        TodayGlass(ym, today, leading, rows, CELL_H, rowGap, enabled)
     }
 }
 
@@ -724,26 +724,6 @@ private fun MiniMonth(
         }
         out
     }
-    // 今天那一条下划线的位置也提前算好
-    val todayMark = remember(glyphs, todayColor) {
-        val colW = if (canvasW > 0) canvasW / 7f else 0f
-        val d = today.dayOfMonth
-        if (colW <= 0f || today.year != year || today.monthValue != month) null
-        else {
-            val idx = lead + d - 1
-            val row = idx / 7
-            val col = idx % 7
-            val lay = glyphs.firstOrNull {
-                abs(it.x - (col * colW + (colW - it.lay.size.width) / 2f)) < 0.6f &&
-                    abs(it.y - (headPx + row * rowPx + (rowPx - it.lay.size.height) / 2f)) < 0.6f
-            }
-            lay?.let {
-                val uw = colW * TODAY_UNDER_RATIO
-                Triple(col * colW + (colW - uw) / 2f, col * colW + (colW + uw) / 2f, it.y + it.lay.size.height + 0.4f)
-            }
-        }
-    }
-
     Column(
         modifier = modifier
             .padding(horizontal = 2.dp, vertical = 4.dp)
@@ -758,22 +738,17 @@ private fun MiniMonth(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
         )
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(headH + rowH * rowsFixed)
-                .onSizeChanged { if (it.width != canvasW) canvasW = it.width }
-        ) {
-            glyphs.forEach { drawText(it.lay, topLeft = Offset(it.x, it.y)) }
-            todayMark?.let { (x1, x2, y) ->
-                drawLine(
-                    color = todayColor,
-                    start = Offset(x1, y),
-                    end = Offset(x2, y),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
+        // 年视图里今天不再画一条小横杠：改成数字底下垫一块呼吸的蓝底，
+        // 缩到年历大小也一眼能认出「今天在这」
+        Box(Modifier.fillMaxWidth().height(headH + rowH * rowsFixed)) {
+            Canvas(
+                Modifier
+                    .matchParentSize()
+                    .onSizeChanged { if (it.width != canvasW) canvasW = it.width }
+            ) {
+                glyphs.forEach { drawText(it.lay, topLeft = Offset(it.x, it.y)) }
             }
+            MiniTodayPulse(year, month, today, lead, headH, rowH, rowsFixed)
         }
     }
 }
@@ -838,4 +813,142 @@ fun Modifier.calendarGestures(
             }
         }
     }
+}
+
+/**
+ * 月历里今天的「呼吸」：整格一圈蓝描边 + 一层很淡的蓝底，明暗缓慢来回（1.7s 一个来回）。
+ * 只挂一层 matchParentSize 的图层，靠 graphicsLayer 的 alpha 驱动——重绘的只有这一层，
+ * 42 格网格不会跟着每帧重排。
+ */
+@Composable
+private fun BoxScope.TodayGlass(
+    ym: YearMonth,
+    today: LocalDate,
+    leading: Int,
+    rows: Int,
+    cellH: Dp,
+    rowGap: Dp,
+    enabled: Boolean
+) {
+    if (today.year != ym.year || today.monthValue != ym.monthValue) return
+    val idx = leading + today.dayOfMonth - 1
+    val row = idx / 7
+    if (row < 0 || row >= rows) return
+    val col = idx % 7
+    val p = LocalPalette.current
+    val trans = rememberInfiniteTransition(label = "todayPulse")
+    val a by trans.animateFloat(
+        initialValue = 0.30f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "todayPulseA"
+    )
+    val blue = p.blue
+    val tintA = if (p.dark) 0.16f else 0.10f
+    val lineA = if (p.dark) 0.80f else 0.90f
+    Box(
+        Modifier
+            .matchParentSize()
+            .graphicsLayer { alpha = a }
+            .drawBehind {
+                val cw = size.width / 7f
+                val rh = (ROW_H + rowGap).toPx()
+                val padV = CELL_PAD_V.toPx()
+                val padH = CELL_PAD_H.toPx()
+                val h = cellH.toPx()
+                val left = col * cw + padH
+                val top = row * rh + padV
+                val w = cw - padH * 2f
+                if (w <= 2f || h <= 2f) return@drawBehind
+                val r9 = 9.dp.toPx()
+                drawRoundRect(
+                    color = blue.copy(alpha = tintA),
+                    topLeft = Offset(left, top),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(r9, r9)
+                )
+                // 先一道白边把「今天」和底色块隔开（白班是蓝块、中班是黄块，直接压蓝边会糊在一起），
+                // 再一道蓝边压在白边上，明暗一呼一吸
+                val white = 2.8.dp.toPx()
+                drawRoundRect(
+                    color = Color.White.copy(alpha = if (p.dark) 0.55f else 0.88f),
+                    topLeft = Offset(left + white / 2f, top + white / 2f),
+                    size = Size(w - white, h - white),
+                    cornerRadius = CornerRadius((r9 - white / 2f).coerceAtLeast(0f), (r9 - white / 2f).coerceAtLeast(0f)),
+                    style = Stroke(width = white)
+                )
+                val stroke = 1.7.dp.toPx()
+                drawRoundRect(
+                    color = blue.copy(alpha = lineA),
+                    topLeft = Offset(left + stroke / 2f, top + stroke / 2f),
+                    size = Size(w - stroke, h - stroke),
+                    cornerRadius = CornerRadius((r9 - stroke / 2f).coerceAtLeast(0f), (r9 - stroke / 2f).coerceAtLeast(0f)),
+                    style = Stroke(width = stroke)
+                )
+            }
+    )
+}
+
+/** 年视图小历里今天的呼吸：数字底下那块蓝底。同一时刻只有今天所在的那一个月会跑动画 */
+@Composable
+private fun BoxScope.MiniTodayPulse(
+    year: Int,
+    month: Int,
+    today: LocalDate,
+    leading: Int,
+    headH: Dp,
+    rowH: Dp,
+    rows: Int
+) {
+    if (today.year != year || today.monthValue != month) return
+    val idx = leading + today.dayOfMonth - 1
+    val row = idx / 7
+    if (row < 0 || row >= rows) return
+    val col = idx % 7
+    val p = LocalPalette.current
+    val trans = rememberInfiniteTransition(label = "miniToday")
+    val a by trans.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "miniTodayA"
+    )
+    val blue = p.blue
+    Box(
+        Modifier
+            .matchParentSize()
+            .graphicsLayer { alpha = a }
+            .drawBehind {
+                val colW = size.width / 7f
+                val hp = headH.toPx()
+                val rp = rowH.toPx()
+                val insetX = 0.8.dp.toPx()
+                val left = col * colW + insetX
+                val top = hp + row * rp + 0.6.dp.toPx()
+                val w = colW - insetX * 2f
+                val h = rp - 1.2.dp.toPx()
+                if (w <= 2f || h <= 2f) return@drawBehind
+                val r4 = 3.5.dp.toPx()
+                drawRoundRect(
+                    color = blue.copy(alpha = if (p.dark) 0.26f else 0.16f),
+                    topLeft = Offset(left, top),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(r4, r4)
+                )
+                val stroke = 1.dp.toPx()
+                drawRoundRect(
+                    color = blue.copy(alpha = if (p.dark) 0.60f else 0.70f),
+                    topLeft = Offset(left + stroke / 2f, top + stroke / 2f),
+                    size = Size(w - stroke, h - stroke),
+                    cornerRadius = CornerRadius((r4 - stroke / 2f).coerceAtLeast(0f), (r4 - stroke / 2f).coerceAtLeast(0f)),
+                    style = Stroke(width = stroke)
+                )
+            }
+    )
 }
