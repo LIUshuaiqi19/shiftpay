@@ -205,7 +205,8 @@ fun IosRoundButton(
         shadow = true,
         elevation = 8,
         refraction = false,
-        circle = true
+        circle = true,
+        sample = true
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(10.dp, 17.dp)) {

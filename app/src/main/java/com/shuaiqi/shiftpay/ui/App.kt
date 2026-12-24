@@ -180,7 +180,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.93"
+private const val APP_VERSION = "2.94"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1723,72 +1723,74 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                                         )
                                     )
                                 )
-                            // 液态玻璃：更透、更清，一笔画完本体 + 上沿受光 + 底部内暗 + 一圈斜向 rim
+                            // 液态玻璃：照 Lumi 的配方做——真采样背景、放大 6% 当透镜、白染色很淡（0.32−0.28×通透度）、
+                            // 1px 轮廓光 + 底部内阴影 + 20dp 投影。不画扫掠彩虹，Lumi 的玻璃就是干净的
                             Look.GLASS -> Modifier
                                 .shadow(
-                                    elevation = if (p.dark) 18.dp else 10.dp,
+                                    elevation = 20.dp,
                                     shape = dockShape,
-                                    ambientColor = Color.Black.copy(alpha = if (p.dark) 0.55f else 0.10f),
-                                    spotColor = Color.Black.copy(alpha = if (p.dark) 0.50f else 0.12f)
+                                    ambientColor = Color.Black.copy(alpha = if (p.dark) 0.22f else 0.08f),
+                                    spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.16f)
                                 )
                                 .clip(dockShape)
                                 .drawBehind {
                                     val w = size.width
                                     val h = size.height
                                     val cr = h / 2f
-                                    // 真采样：dock 身后那一条背景
-                                    drawGlassSample(backdrop, dockPos)
+                                    // 真采样：dock 身后那一条背景，放大一点边缘才有透镜感
+                                    drawGlassSample(backdrop, dockPos, zoom = 1.05f)
+                                    // 表面染色：很淡，玻璃靠透出来的背景撑
+                                    val tint = backdrop.tint.coerceIn(0f, 1f)
                                     drawRoundRect(
-                                        brush = Brush.verticalGradient(
-                                            listOf(
-                                                if (p.dark) Color.White.copy(alpha = 0.13f)
-                                                else Color.White.copy(alpha = 0.62f),
-                                                if (p.dark) Color.White.copy(alpha = 0.05f)
-                                                else Color.White.copy(alpha = 0.38f)
-                                            )
-                                        ),
+                                        color = if (p.dark) Color(0xFF101012).copy(alpha = 0.34f - tint * 0.24f)
+                                        else Color.White.copy(alpha = 0.32f - tint * 0.28f),
                                         cornerRadius = CornerRadius(cr, cr)
                                     )
-                                    // 顶部厚度光
+                                    // 上沿一道很薄的厚度光
+                                    val topHl = 7.dp.toPx()
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             listOf(
-                                                Color.White.copy(alpha = if (p.dark) 0.06f else 0.30f),
+                                                Color.White.copy(alpha = if (p.dark) 0.07f else 0.16f),
                                                 Color.Transparent
                                             ),
                                             startY = 0f,
-                                            endY = h * 0.62f
+                                            endY = topHl
                                         ),
-                                        size = Size(w, h * 0.62f)
+                                        size = Size(w, topHl)
                                     )
-                                    // 底部内暗，撑出“厚度”
+                                    // 底部内阴影：玻璃的厚度压在下沿
+                                    val shade = 6.dp.toPx()
                                     drawRect(
                                         brush = Brush.verticalGradient(
                                             listOf(
                                                 Color.Transparent,
-                                                Color.Black.copy(alpha = if (p.dark) 0.14f else 0.05f)
+                                                Color.Black.copy(alpha = if (p.dark) 0.08f else 0.05f)
                                             ),
-                                            startY = h * 0.70f,
+                                            startY = h - shade,
                                             endY = h
                                         ),
-                                        topLeft = Offset(0f, h * 0.70f),
-                                        size = Size(w, h * 0.30f)
+                                        topLeft = Offset(0f, h - shade),
+                                        size = Size(w, shade)
                                     )
-                                    // 一圈斜向 rim：左上受光、右下背光
-                                    val stroke = 0.9.dp.toPx()
+                                    // 1px 轮廓光：左上受光 0.62，右下淡下去
+                                    val stroke = 1.dp.toPx()
                                     drawRoundRect(
                                         brush = Brush.linearGradient(
                                             colors = listOf(
-                                                Color.White.copy(alpha = if (p.dark) 0.40f else 0.95f),
-                                                Color.White.copy(alpha = if (p.dark) 0.08f else 0.30f),
-                                                Color.White.copy(alpha = if (p.dark) 0.26f else 0.55f)
+                                                Color.White.copy(alpha = if (p.dark) 0.44f else 0.62f),
+                                                Color.White.copy(alpha = 0.05f),
+                                                Color.White.copy(alpha = if (p.dark) 0.20f else 0.34f)
                                             ),
                                             start = Offset.Zero,
                                             end = Offset(w, h)
                                         ),
                                         topLeft = Offset(stroke / 2f, stroke / 2f),
                                         size = Size(w - stroke, h - stroke),
-                                        cornerRadius = CornerRadius((cr - stroke / 2f).coerceAtLeast(0f), (cr - stroke / 2f).coerceAtLeast(0f)),
+                                        cornerRadius = CornerRadius(
+                                            (cr - stroke / 2f).coerceAtLeast(0f),
+                                            (cr - stroke / 2f).coerceAtLeast(0f)
+                                        ),
                                         style = Stroke(width = stroke)
                                     )
                                 }
@@ -2295,6 +2297,7 @@ private fun CalendarTab(
                 elevation = 12,
                 // 圆形按钮：扁平外观下也要正圆，不能被圆角矩形切成八角
                 circle = true,
+                sample = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     // 80% 屏高：再往下会压到年份列表最后一行
@@ -2602,6 +2605,7 @@ private fun MonthActions(
             refraction = false,
             elevation = 6,
             circle = true,
+            sample = true,
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
@@ -6718,7 +6722,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "104", last = true)
+            IosRow("构建号", "105", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6835,7 +6839,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "104", last = true)
+            IosRow("构建号", "105", last = true)
         }
 
         IosSection(

@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -21,10 +22,10 @@ import androidx.compose.ui.unit.dp
  * 这样「透过玻璃看得见后面」是真的，不再是拿半透明白色糊一层。
  */
 enum class GlassSample(val key: String, val cn: String, val blurDp: Float, val note: String) {
-    OFF("off", "关", 0f, "不采样，最省电"),
-    LOW("low", "性能", 5f, "轻模糊，老机器用"),
-    MID("mid", "均衡", 10f, "默认"),
-    HIGH("high", "清晰", 16f, "最厚最糊");
+    OFF("off", "关", 0f, "不采样，只染色，最省电"),
+    LOW("low", "性能", 2f, "轻模糊，老机器用"),
+    MID("mid", "均衡", 3.5f, "默认，照 Lumi"),
+    HIGH("high", "清晰", 6f, "最厚最糊");
 
     companion object {
         fun of(key: String?): GlassSample = values().firstOrNull { it.key == key } ?: MID
@@ -82,13 +83,13 @@ fun Modifier.glassBackdropLayer(state: GlassBackdropState): Modifier = this.draw
             val vivid = android.graphics.RenderEffect.createColorFilterEffect(
                 android.graphics.ColorMatrixColorFilter(
                     android.graphics.ColorMatrix().apply {
-                        setSaturation(1.30f)
+                        setSaturation(1.55f)
                         postConcat(
                             android.graphics.ColorMatrix(
                                 floatArrayOf(
-                                    1.05f, 0f, 0f, 0f, 5f,
-                                    0f, 1.05f, 0f, 0f, 5f,
-                                    0f, 0f, 1.05f, 0f, 5f,
+                                    1.06f, 0f, 0f, 0f, 7f,
+                                    0f, 1.06f, 0f, 0f, 7f,
+                                    0f, 0f, 1.06f, 0f, 7f,
                                     0f, 0f, 0f, 1f, 0f
                                 )
                             )
@@ -111,19 +112,21 @@ fun Modifier.glassBackdropLayer(state: GlassBackdropState): Modifier = this.draw
  * 玻璃面板这一侧：把背景图层按「玻璃在窗口里的位置」搬过来，由调用方的形状裁掉。
  * 采样关掉 / 图层还没录 / 压根没有背景时不画，玻璃退回纯染色。
  */
-fun DrawScope.drawGlassSample(state: GlassBackdropState, posInWindow: Offset) {
+fun DrawScope.drawGlassSample(state: GlassBackdropState, posInWindow: Offset, zoom: Float = 1f) {
     val gl = state.layer ?: return
     if (state.sample == GlassSample.OFF) return
     // 太小的一块（圆按钮、小徽标）采样看不太出来，却要贴一张全屏图：直接跳过，省 GPU
-    if (size.minDimension < 64.dp.toPx()) return
+    if (size.minDimension < 40.dp.toPx()) return
     val dx = state.origin.x - posInWindow.x
     val dy = state.origin.y - posInWindow.y
     // 裁到自己这一块再贴：不然每块玻璃都要光栅化一整屏，卡片一多就掉帧
     clipRect(0f, 0f, size.width, size.height) {
-        if (dx == 0f && dy == 0f) {
-            drawLayer(gl)
-        } else {
-            translate(dx, dy) { drawLayer(gl) }
+        // 放大要以「这块玻璃自己的中心」为轴，换算到图层坐标里就是这个 pivot
+        val pivot = Offset(size.width / 2f - dx, size.height / 2f - dy)
+        translate(dx, dy) {
+            if (zoom == 1f) drawLayer(gl) else scale(zoom, zoom, pivot = pivot) { drawLayer(gl) }
         }
     }
 }
+
+

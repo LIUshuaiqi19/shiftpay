@@ -833,7 +833,9 @@ fun GlassRoundIcon(
         radius = (size.value / 2f).toInt(),
         elevation = 10,
         // 扁平外观下也必须保持正圆，否则圆角矩形和圆形裁剪相交会切出一个八角形
-        circle = true
+        circle = true,
+        // 按钮走 Lumi 的真采样玻璃：背景透进来、边缘一圈轮廓光
+        sample = true
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.44f))

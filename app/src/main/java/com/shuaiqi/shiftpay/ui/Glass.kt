@@ -52,12 +52,18 @@ fun GlassPanel(
     shadow: Boolean = true,
     fill: Float = 1f,
     circle: Boolean = false,
+    /** 只有按钮、胶囊、dock 这类小元件才真采样背景；大卡片、面板仍走老的分层玻璃 */
+    sample: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     when (LocalLook.current) {
         Look.FLAT -> FlatPanel(modifier, radius, circle, content)
         Look.FROST -> FrostPanel(modifier, radius, elevation, shadow, fill, content)
-        Look.GLASS -> LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, circle, content)
+        Look.GLASS -> if (sample) {
+            LumiGlassPanel(modifier, radius, elevation, shadow, fill, circle, content)
+        } else {
+            LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, circle, content)
+        }
     }
 }
 
@@ -161,10 +167,7 @@ private fun LiquidPanel(
 ) {
     val p = LocalPalette.current
     val diffract = LocalGlassDiffraction.current
-    val backdrop = LocalGlassBackdrop.current
-    val strength = backdrop.strength
-    // 玻璃在窗口里的位置：采样背景图层时要把「自己身后那一块」搬过来
-    var posInWindow by remember { mutableStateOf(Offset.Zero) }
+    val strength = LocalGlassBackdrop.current.strength
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
@@ -177,7 +180,6 @@ private fun LiquidPanel(
     ) {
         Box(
             modifier = Modifier
-                .onGloballyPositioned { posInWindow = it.positionInWindow() }
                 .clip(shape)
                 .drawWithCache {
                     val w = size.width
@@ -185,10 +187,8 @@ private fun LiquidPanel(
                     val radiusPx = if (circle) size.minDimension / 2f
                     else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
-                    // 通透度越高染色越淡：玻璃靠采样出来的背景撑场面，不再靠白色糊
-                    val veil = (1.18f - backdrop.tint).coerceIn(0.20f, 1.05f)
-                    val topAlpha = (p.glassTop.alpha * fill * veil).coerceIn(0f, 1f)
-                    val botAlpha = (p.glassBottom.alpha * fill * veil).coerceIn(0f, 1f)
+                    val topAlpha = (p.glassTop.alpha * fill).coerceIn(0f, 1f)
+                    val botAlpha = (p.glassBottom.alpha * fill).coerceIn(0f, 1f)
                     val body = Brush.verticalGradient(
                         listOf(
                             p.glassTop.copy(alpha = topAlpha),
@@ -238,8 +238,6 @@ private fun LiquidPanel(
                     val hairStroke = 1.1.dp.toPx()
                     val inset = hairStroke * 1.25f
                     onDrawBehind {
-                        // 0 真采样：把背景图层里「这块玻璃身后」的像素搬过来（外面已经按形状裁过）
-                        drawGlassSample(backdrop, posInWindow)
                         // 1 玻璃本体（染色）
                         drawRoundRect(brush = body, cornerRadius = corner)
                         // 2 厚度与内暗
@@ -394,6 +392,113 @@ private fun LiquidPanel(
                                 ),
                                 topLeft = Offset(w - blob, h - blob),
                                 size = Size(blob, blob)
+                            )
+                        }
+                    }
+                }
+        ) { content() }
+    }
+}
+
+/**
+ * Lumi 配方的玻璃：只给按钮、胶囊、dock 这类小元件用。
+ *
+ * 跟 [LiquidPanel] 的区别在于——它是真透镜，不是一块白玻璃：
+ * - 背景真采样进来，而且放大 6%（边缘能看到「更外圈」的背景，像透过有厚度的玻璃）
+ * - 染色按 Lumi 的公式给得很淡：白 alpha ≈ 0.32 − 0.28 × 通透度，45% 通透只有 0.19
+ * - 模糊只有 3.5dp 左右，背景的明暗走向还看得清；糊到 10dp 就成一片灰雾了
+ * - 边缘一圈 1px 轮廓光（左上亮、右下淡），底部一道 4dp 内阴影，外面 20dp 投影
+ */
+@Composable
+private fun LumiGlassPanel(
+    modifier: Modifier,
+    radius: Int,
+    elevation: Int,
+    shadow: Boolean,
+    fill: Float,
+    circle: Boolean,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val p = LocalPalette.current
+    val backdrop = LocalGlassBackdrop.current
+    val tint = backdrop.tint.coerceIn(0f, 1f)
+    var posInWindow by remember { mutableStateOf(Offset.Zero) }
+    val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
+    // Lumi 的表面染色：越透白越少，玻璃靠透出来的背景撑
+    val veil = ((if (p.dark) 0.34f - tint * 0.24f else 0.32f - tint * 0.28f) * fill).coerceIn(0f, 0.55f)
+    val surface = if (p.dark) Color(0xFF101012).copy(alpha = veil) else Color.White.copy(alpha = veil)
+
+    Box(
+        modifier = if (shadow) modifier.shadow(
+            // Lumi 的投影 24dp（按下再 +4），这里按传进来的高度放一档
+            elevation = (elevation * 1.7f).coerceIn(10f, 24f).dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.20f else 0.06f),
+            spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.16f)
+        ) else modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .onGloballyPositioned { posInWindow = it.positionInWindow() }
+                .clip(shape)
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val rPx = if (circle) size.minDimension / 2f
+                    else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
+                    val corner = CornerRadius(rPx, rPx)
+                    val edge = 1.dp.toPx()
+                    // 1px 轮廓光：左上受光 0.62（Lumi 的 outline alpha），右下淡下去
+                    val outline = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (p.dark) 0.44f else 0.62f),
+                            Color.White.copy(alpha = 0.05f),
+                            Color.White.copy(alpha = if (p.dark) 0.20f else 0.34f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(w, h)
+                    )
+                    val topHl = 6.dp.toPx()
+                    val innerA = if (p.dark) 0.07f else 0.045f
+                    onDrawBehind {
+                        // 采样：放大一点，边缘有透镜感
+                        drawGlassSample(backdrop, posInWindow, zoom = 1.06f)
+                        // 表面染色（很淡）
+                        drawRoundRect(color = surface, cornerRadius = corner)
+                        // 上沿一层很薄的厚度光
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (p.dark) 0.07f else 0.16f),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = topHl
+                            ),
+                            size = Size(w, topHl)
+                        )
+                        // 底部内阴影（Lumi innerShadow 4dp / 0.04）
+                        val shade = 5.dp.toPx()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = innerA)),
+                                startY = h - shade,
+                                endY = h
+                            ),
+                            topLeft = Offset(0f, h - shade),
+                            size = Size(w, shade)
+                        )
+                        // 1px 轮廓
+                        if (w > 2f && h > 2f) {
+                            drawRoundRect(
+                                brush = outline,
+                                topLeft = Offset(edge / 2f, edge / 2f),
+                                size = Size(w - edge, h - edge),
+                                cornerRadius = CornerRadius(
+                                    (rPx - edge / 2f).coerceAtLeast(0f),
+                                    (rPx - edge / 2f).coerceAtLeast(0f)
+                                ),
+                                style = Stroke(width = edge)
                             )
                         }
                     }
