@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.99"
+private const val APP_VERSION = "3.00"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1543,6 +1543,8 @@ private fun LiquidBackground(settings: Settings) {
             }
             .glassBackdropLayer(backdrop)
     ) {
+        // 这一帧先当「没图」处理；下面真解出图来了会再置 true（两个 SideEffect 同帧按序执行）
+        SideEffect { backdrop.hasImage = false }
         // 自己设的背景图：模糊靠「先缩小再放大」做。
         // 不在大图上挂 RenderEffect/Modifier.blur——一屏 2800px 的纹理在多数 GPU 上按块算，
         // 块与块的接缝就是一道横贯屏幕的灰带，之前那些「灰色方块」就是这么来的。
@@ -1577,6 +1579,8 @@ private fun LiquidBackground(settings: Settings) {
             // 背景图是异步解码的：图到了要重录一遍，不然玻璃里永远是没图的那一版
             LaunchedEffect(bmp) { backdrop.needsRecord = true }
             val b = bmp
+            // 大卡片要不要当玻璃（此页下面真有图），玻璃面板按这个选「纸」还是「玻璃」
+            SideEffect { backdrop.hasImage = b != null }
             // 图没解出来（换过手机、文件被清）就什么都不压：绝不能只盖一层遮罩当背景
             if (b != null) {
                 Image(
@@ -6927,7 +6931,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "110", last = true)
+            IosRow("构建号", "111", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7044,7 +7048,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "110", last = true)
+            IosRow("构建号", "111", last = true)
         }
 
         IosSection(

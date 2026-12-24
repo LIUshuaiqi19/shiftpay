@@ -57,8 +57,14 @@ class GlassBackdropState {
     var sample: GlassSample by mutableStateOf(GlassSample.MID)
     /** 通透度 0..1：越大越透（染色越淡） */
     var tint: Float by mutableStateOf(0.45f)
-    /** 光学强度 0.5..1.5：rim 与彩虹衍射的倍率 */
+    /** 光学强度 0.5..1.5：rim 与边沿折射的倍率 */
     var strength: Float by mutableStateOf(1f)
+    /**
+     * 背景层底下有没有一张真图。
+     * 没有的时候大卡片必须做「纸」而不是「玻璃」：纯色底上透出来的只是一片灰紫，
+     * 卡片从顶到底都发灰，就是用户一直在说的「灰色色块」。有图才值得透。
+     */
+    var hasImage: Boolean by mutableStateOf(false)
 }
 
 val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdropState() }

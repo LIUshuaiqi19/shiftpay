@@ -194,13 +194,16 @@ private fun LiquidPanel(
                     val radiusPx = if (circle) size.minDimension / 2f
                     else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
-                    // 通透度对分层玻璃也松一档：滑杆拉到最透时大卡片不该还像一块白瓷
-                    val airy = (1.30f - tint * 0.56f).coerceIn(0.74f, 1.10f)
-                    val topAlpha = (p.glassTop.alpha * fill * airy).coerceIn(0f, 1f)
-                    // 上下两头的玻璃浓度必须贴得很近。
-                    // 差得多的时候，浅色底上卡片就是「上半白、下半灰紫」，矮卡片尤其明显——
-                    // 那就是用户反复说的「卡片上的灰色条纹」，不是投影也不是模糊。
-                    val botAlpha = (lerp(p.glassBottom, p.glassTop, 0.86f).alpha * fill * airy).coerceIn(0f, 1f)
+                    // 纯色底上没有东西值得透：透出来的只是一片底色，整张卡从顶到底都发灰。
+                    // 所以没图的时候大卡片当「纸」用（近白不透明），有图才当「玻璃」用。
+                    val solid = !glass.hasImage
+                    val airy = (1.06f - tint * 0.26f).coerceIn(0.78f, 1.10f)
+                    val topAlpha = if (solid) (0.94f - tint * 0.10f).coerceIn(0f, 1f)
+                    else (p.glassTop.alpha * fill * airy).coerceIn(0f, 1f)
+                    // 上下两头贴得很近：差得多的时候卡片就是「上半白、下半灰」，
+                    // 矮卡片上尤其明显——那正是「卡片上的灰色条纹」
+                    val botAlpha = if (solid) (topAlpha * 0.965f)
+                    else (lerp(p.glassBottom, p.glassTop, 0.86f).alpha * fill * airy).coerceIn(0f, 1f)
                     val body = Brush.verticalGradient(
                         listOf(
                             p.glassTop.copy(alpha = topAlpha),
