@@ -187,7 +187,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.10"
+private const val APP_VERSION = "3.11"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1631,13 +1631,24 @@ private fun LiquidBackground(settings: Settings) {
                             settings.bgImage,
                             android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
                         ) ?: return@runCatching null
-                        // 再缩到长边 1000 → 190：越小越糊，铺回全屏时双线性放大就是柔光
-                        val target = intArrayOf(1000, 700, 480, 320, 190)[step]
-                        val ratio = target.toFloat() / maxOf(full.width, full.height).toFloat()
-                        if (ratio >= 1f) full else android.graphics.Bitmap.createScaledBitmap(
+                        // 先真糊一遍，再缩到目标尺寸。
+                        // 以前是「直接缩到 190 再放大」：放大时每个源像素摊成一大块，
+                        // 看着就是像素画。模糊必须在缩小之前做，糊完的图再放大才是柔的。
+                        val midR = 520f / maxOf(full.width, full.height).toFloat()
+                        val mid = if (midR >= 1f) full else android.graphics.Bitmap.createScaledBitmap(
                             full,
-                            (full.width * ratio).toInt().coerceAtLeast(24),
-                            (full.height * ratio).toInt().coerceAtLeast(24),
+                            (full.width * midR).toInt().coerceAtLeast(24),
+                            (full.height * midR).toInt().coerceAtLeast(24),
+                            true
+                        )
+                        val blurR = intArrayOf(0, 3, 6, 10, 16)[step]
+                        val soft = if (blurR > 0) com.shuaiqi.shiftpay.core.Blur.soft(mid, blurR) else mid
+                        val target = intArrayOf(1000, 760, 560, 400, 280)[step]
+                        val ratio = target.toFloat() / maxOf(soft.width, soft.height).toFloat()
+                        if (ratio >= 1f) soft else android.graphics.Bitmap.createScaledBitmap(
+                            soft,
+                            (soft.width * ratio).toInt().coerceAtLeast(24),
+                            (soft.height * ratio).toInt().coerceAtLeast(24),
                             true
                         )
                     }.getOrNull()
@@ -7273,7 +7284,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "121", last = true)
+            IosRow("构建号", "122", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7527,7 +7538,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "121", last = true)
+            IosRow("构建号", "122", last = true)
         }
 
         IosSection(
