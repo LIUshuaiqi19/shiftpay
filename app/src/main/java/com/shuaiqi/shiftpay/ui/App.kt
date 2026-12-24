@@ -180,7 +180,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.94"
+private const val APP_VERSION = "2.95"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -5681,10 +5681,86 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 )
             }
         }
+        // 真采样的实时预览：参数是给「按钮 / 胶囊 / dock」这类小元件的，大卡片不采样，
+        // 所以要有个地方当场看得见变化，不然调滑杆会觉得没反应
+        IosSection(
+            header = "预览",
+            footer = "这几块就是真采样的玻璃本体，跟你手上的按钮、dock 同一套材质。大卡片（月历卡、这一页的分组）不做采样——面积一大，糊出来是一整片灰，边缘的轮廓光也被摊平了，所以它们仍走分层玻璃。"
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassPanel(
+                        modifier = Modifier.size(44.dp),
+                        radius = 22,
+                        elevation = 8,
+                        circle = true,
+                        sample = true
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("今", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    GlassPanel(
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        radius = 22,
+                        elevation = 8,
+                        sample = true
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text("胶囊 / 按钮", color = TextMain, style = IosType.callout)
+                        }
+                    }
+                }
+                // 一小段 dock：它面积最大，通透度调高以后差别最明显
+                GlassPanel(
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    radius = 28,
+                    elevation = 12,
+                    sample = true
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        repeat(4) { i ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (i == 0) Amber.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.10f)
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 液态玻璃的光学参数：采样从背景图层真取像素，通透度决定染色多淡，强度管边缘光学
         IosSection(
             header = "液态玻璃",
-            footer = "采样质量决定玻璃里看到的背景糊到什么程度：关掉就是纯染色（最省电），清晰最厚。通透度越高、染色越淡；强度管边缘的白 rim 和那圈彩虹。只在「液态玻璃」外观下生效。"
+            footer = "采样质量决定玻璃里看到的背景糊到什么程度：关掉就是纯染色（最省电），清晰最厚。通透度越高、染色越淡；强度管大卡片边缘的白 rim 和那圈彩虹的浓度。只在「液态玻璃」外观下生效。"
         ) {
             GlassSample.values().forEachIndexed { i, sm ->
                 IosRow(
@@ -6722,7 +6798,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "105", last = true)
+            IosRow("构建号", "106", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6839,7 +6915,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "105", last = true)
+            IosRow("构建号", "106", last = true)
         }
 
         IosSection(

@@ -167,7 +167,9 @@ private fun LiquidPanel(
 ) {
     val p = LocalPalette.current
     val diffract = LocalGlassDiffraction.current
-    val strength = LocalGlassBackdrop.current.strength
+    val glass = LocalGlassBackdrop.current
+    val strength = glass.strength
+    val tint = glass.tint
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
@@ -187,8 +189,10 @@ private fun LiquidPanel(
                     val radiusPx = if (circle) size.minDimension / 2f
                     else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
-                    val topAlpha = (p.glassTop.alpha * fill).coerceIn(0f, 1f)
-                    val botAlpha = (p.glassBottom.alpha * fill).coerceIn(0f, 1f)
+                    // 通透度对分层玻璃也松一档（幅度很小）：滑杆拉到最透时大卡片也别太像白瓷
+                    val airy = (1.22f - tint * 0.42f).coerceIn(0.85f, 1.10f)
+                    val topAlpha = (p.glassTop.alpha * fill * airy).coerceIn(0f, 1f)
+                    val botAlpha = (p.glassBottom.alpha * fill * airy).coerceIn(0f, 1f)
                     val body = Brush.verticalGradient(
                         listOf(
                             p.glassTop.copy(alpha = topAlpha),
