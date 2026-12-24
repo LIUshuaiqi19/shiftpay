@@ -59,13 +59,15 @@ fun GlassPanel(
     circle: Boolean = false,
     /** 只有按钮、胶囊、dock 这类小元件才真采样背景；大卡片、面板仍走老的分层玻璃 */
     sample: Boolean = false,
+    /** 给染色掺一点色（返回圆钮用主题色），避免压在背景图上整块透下去 */
+    washTint: Color? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     when (LocalLook.current) {
         Look.FLAT -> FlatPanel(modifier, radius, circle, content)
         Look.FROST -> FrostPanel(modifier, radius, elevation, shadow, fill, content)
         Look.GLASS -> if (sample) {
-            LumiGlassPanel(modifier, radius, elevation, shadow, fill, circle, content)
+            LumiGlassPanel(modifier, radius, elevation, shadow, fill, circle, washTint, content)
         } else {
             LiquidPanel(modifier, radius, refraction, elevation, shadow, fill, circle, content)
         }
@@ -345,12 +347,26 @@ internal fun lumiGlassOpacity(t: Float, dark: Boolean, tint: Float): Float {
     else middle + (middle - 0.22f) * (0.55f - v) / 0.45f
 }
 
-/** Lumi 的 wash：顶上一档更亮、0.42 处是本色、底边回一点光，三段搞定「玻璃有厚度」 */
-internal fun lumiGlassWash(t: Float, dark: Boolean, tint: Float): Brush {
+/**
+ * Lumi 的 wash：顶上一档更亮、0.42 处是本色、底边回一点光，三段搞定「玻璃有厚度」。
+ *
+ * [washTint] 给了颜色就把本色朝它靠一点——返回圆钮这类压在插画上的小件需要这一层，
+ * 不然玻璃真的全透下去，深色笔画和花叶混在一起。不给就是 Lumi 原来的中性色。
+ */
+internal fun lumiGlassWash(t: Float, dark: Boolean, tint: Float, washTint: Color? = null): Brush {
     val a = lumiGlassOpacity(t, dark, tint)
-    val base = if (dark) Color(0xFF252528) else Color.White
+    if (washTint == null) {
+        val base = if (dark) Color(0xFF252528) else Color.White
+        return Brush.verticalGradient(
+            0f to (if (dark) Color(0xFF38383C) else base).copy(alpha = (a + 0.055f).coerceAtMost(1f)),
+            0.42f to base.copy(alpha = a),
+            1f to base.copy(alpha = (a + 0.025f).coerceAtMost(1f))
+        )
+    }
+    val base = lerp(if (dark) Color(0xFF252528) else Color.White, washTint, if (dark) 0.30f else 0.24f)
+    val top = lerp(if (dark) Color(0xFF38383C) else Color.White, washTint, if (dark) 0.22f else 0.16f)
     return Brush.verticalGradient(
-        0f to (if (dark) Color(0xFF38383C) else base).copy(alpha = (a + 0.055f).coerceAtMost(1f)),
+        0f to top.copy(alpha = (a + 0.055f).coerceAtMost(1f)),
         0.42f to base.copy(alpha = a),
         1f to base.copy(alpha = (a + 0.025f).coerceAtMost(1f))
     )
@@ -364,6 +380,7 @@ private fun LumiGlassPanel(
     shadow: Boolean,
     fill: Float,
     circle: Boolean,
+    washTint: Color?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -375,7 +392,7 @@ private fun LumiGlassPanel(
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 表面染色：小件（圆钮、胶囊、开关）用 Lumi 的 Action 档基准 0.34，
     // 再按「通透度」走它那条分段曲线。填充系数只在这里微调，不再靠减到 0.077 去"更透"
-    val wash = lumiGlassWash(tint, p.dark, 0.34f)
+    val wash = lumiGlassWash(tint, p.dark, 0.34f, washTint)
 
     Box(
         modifier = if (shadow) modifier.shadow(
@@ -469,6 +486,13 @@ private fun LumiGlassPanel(
                         // 3 表面染色：Lumi 的三段 wash，顶上那一段已经比中间亮 0.055，
                         //   所以不再额外叠一层厚度光，叠了就是一块白斑
                         drawRoundRect(brush = wash, cornerRadius = corner)
+                        // 再压一层薄色：光靠掺色还不够，花叶的高光会顺着采样透上来
+                        if (washTint != null) {
+                            drawRoundRect(
+                                color = washTint.copy(alpha = if (p.dark) 0.14f else 0.11f),
+                                cornerRadius = corner
+                            )
+                        }
                         // 4 底部内阴影（Lumi innerShadow 4dp / 0.04）
                         val shade = 5.dp.toPx()
                         drawRect(

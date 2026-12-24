@@ -214,7 +214,9 @@ fun IosRoundButton(
         elevation = 8,
         refraction = false,
         circle = true,
-        sample = true
+        sample = true,
+        // 圆钮压在插画/照片上会整块透下去，箭头看不清：染色里掺一点箭头自己的颜色
+        washTint = tint
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(10.dp, 17.dp)) {
