@@ -188,7 +188,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.13"
+private const val APP_VERSION = "3.14"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2322,32 +2322,35 @@ private fun CalendarTab(
         // 月历卡最终要被压到多小：就是「一格 / 一整张卡」
         val fitX = (blockW / cardW).coerceIn(0.05f, 1f)
         val fitY = (blockH / cardH).coerceIn(0.05f, 1f)
-        val pivotBlockX = (blockCx / geoW).coerceIn(0f, 1f)
-        val pivotBlockY = (blockCy / geoH).coerceIn(0f, 1f)
-        val pivotCardY = (cardCy / geoH).coerceIn(0f, 1f)
+        // 进度只在 graphicsLayer 里读：读 state 会触发重建图层而不是重组整棵树，
+        // 33 帧动画才不会每帧把月历和年历都重排一遍
+        fun zoomZ(): Float {
+            val pl = maxOf(backPull.value, dragPull)
+            return if (pl > 0f) (1f - pl).coerceIn(0f, 1f) else zoomProg
+        }
+        fun zoomP(): Float { val z = zoomZ(); return 1f - (1f - z) * (1f - z) }
+        val revealP = remember {
+            derivedStateOf {
+                val pl = maxOf(backPull.value, dragPull)
+                val z = if (pl > 0f) (1f - pl).coerceIn(0f, 1f) else zoomProg
+                1f - (1f - z) * (1f - z)
+            }
+        }
         if (yearBuilt) {
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     // 预测返回 / 边缘拖动都由 pull 接管：手指往右拖，年视图一边缩一边淡出
-                    val pull = maxOf(backPull.value, dragPull)
-                    val z = if (pull > 0f) (1f - pull).coerceIn(0f, 1f) else zoomProg
-                    // 抛物线进度：1-(1-z)^2。起步猛、末段收，跟匀速直线不是一回事
+                    val z = zoomZ()
                     val p = 1f - (1f - z) * (1f - z)
                     if (oneShot) {
-                        // 起点：缩放原点压在年历墙上「这一月」那一格的中心，
-                        // 倍率取 月历卡/那一格，于是 p=0 时这一格和月历卡一模一样大小。
-                        // 平移再把这一格搬到月历卡原来的位置，两张内容在整段动画里完全重合
-                        transformOrigin = TransformOrigin(pivotBlockX, pivotBlockY)
-                        scaleX = fitX + (1f - fitX) * p
-                        scaleY = fitY + (1f - fitY) * p
-                        translationX = (1f - p) * (cardCx - blockCx)
-                        translationY = (1f - p) * (cardCy - blockCy)
-                        // 前三分之一先不显形：那一段是月历卡自己在缩成这一格。
-                        // 等它缩到位（p≈0.45）年视图才接手，交接那一刻两张的矩形完全一样，
-                        // 所以看不出换人——这就是「正好出现的时候月的大小和当前的一致」
-                        alpha = ((p - 0.36f) / 0.12f).coerceIn(0f, 1f)
+                        // 年历墙不做放大：它一开始就是最终尺寸、最终位置，
+                        // 只把不透明度推上来，让整面墙像从纸背浮出来。
+                        // 那一格的位置始终不动，月历卡缩过去才可能严丝合缝地落进去
+                        scaleX = 1f; scaleY = 1f
+                        translationX = 0f; translationY = 0f
+                        alpha = (p * 2f).coerceIn(0f, 1f)
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
@@ -2356,6 +2359,7 @@ private fun CalendarTab(
                     }
                 }
         ) {
+        CompositionLocalProvider(LocalYearReveal provides revealP) {
         // 年视图是一个连续的年份列表：上下滚就是滚轮一样一年接一年地过，
         // 不是「滑一下跳一年」。范围给到前后几十年，翻起来够用也够快。
         // 和月历分页同一个时间窗：能滚到的年份，点下去一定能跳过去
@@ -2505,39 +2509,28 @@ private fun CalendarTab(
         }
         }
         }
+        }
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val pull = maxOf(backPull.value, dragPull)
-                    val z = if (pull > 0f) (1f - pull).coerceIn(0f, 1f) else zoomProg
-                    // 和年视图同一条抛物线，方向相反：月历先快速收进去，末段慢慢让位
-                    val p = 1f - (1f - z) * (1f - z)
-                    if (oneShot) {
-                        // 以月历卡中心为原点，一路缩到「年历墙上这一月」那一格的大小，
-                        // 同时把中心挪到那一格的中心：整段动画里它的轮廓和年视图那一格完全重合
-                        transformOrigin = TransformOrigin(0.5f, pivotCardY)
-                        scaleX = 1f - (1f - fitX) * p
-                        scaleY = 1f - (1f - fitY) * p
-                        translationX = if (z > 0.999f) -8000.dp.toPx() else p * (blockCx - cardCx)
-                        translationY = p * (blockCy - cardCy)
-                        // 早点退干净：整页吸进那一格的中间态如果太清楚，
-                        // 顶栏、说明行会挤成一团，所以边缩边化掉，只留个轮廓给年视图接手
-                        alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
-                    } else {
-                        scaleX = 1f; scaleY = 1f
-                        translationY = 0f
-                        // 完全退场后整层平移出屏：graphicsLayer 的位移同样参与命中测试，
-                        // 这样它连“空手不消费但仍在命中树里”的机会都没有，且不触发布局
-                        translationX = if (z > 0.999f) -8000.dp.toPx() else 0f
-                        alpha = (1f - p * 1.20f).coerceIn(0f, 1f)
-                    }
+                    // 这层不再整页缩放：缩的只有下面那张月历卡，顶栏和说明行各自淡掉。
+                    // 这里只负责完全退场后把整层挪出屏——graphicsLayer 的位移同样参与命中测试，
+                    // 这样它连「空手不消费但仍在命中树里」的机会都没有，且不触发布局
+                    val z = zoomZ()
+                    translationX = if (z > 0.999f) -8000.dp.toPx() else 0f
+                    alpha = if (oneShot) 1f else (1f - (1f - (1f - z) * (1f - z)) * 1.20f).coerceIn(0f, 1f)
                 }
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
         // 第 1 行：功能按钮（人名 / 年 / 今 / ⋯）
         // 外面套 Box 只为量高度：一镜到底要把月历卡准确落到年视图那一格上
-        Box(Modifier.fillMaxWidth().onSizeChanged { hActions = it.height }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { hActions = it.height }
+                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) }
+        ) {
         MonthActions(
             onYear = { shownYear = ymNow.year; onYearView(true) },
             onToday = {
@@ -2551,7 +2544,12 @@ private fun CalendarTab(
         }
         // 第 2 行：左右切换年月（点年月弹年份轮盘）
         // 月份标题自己读 pager.currentPage，滚动时只有这一小块重组
-        Box(Modifier.fillMaxWidth().onSizeChanged { hSwitch = it.height }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { hSwitch = it.height }
+                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) }
+        ) {
         MonthSwitcher(
             pager = pager,
             months = months,
@@ -2570,7 +2568,21 @@ private fun CalendarTab(
             Modifier
                 .fillMaxWidth()
                 .height(MONTH_CARD_H + 6.dp)
-                .graphicsLayer { this.alpha = reveal.value }
+                .graphicsLayer {
+                    // 一镜到底：就这一张卡在缩，一路缩成年历墙上「这一月」那一格，
+                    // 中心同时挪到那格的中心。顶栏、说明行不跟着缩（它们各自淡掉），
+                    // 所以画面上看到的是「这张月历被推进了年历墙里」，不是整页缩成一个小方块
+                    val p = zoomP()
+                    this.alpha = reveal.value *
+                        if (oneShot) (1f - p * 1.35f).coerceIn(0f, 1f) else 1f
+                    if (oneShot) {
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        scaleX = 1f - (1f - fitX) * p
+                        scaleY = 1f - (1f - fitY) * p
+                        translationX = p * (blockCx - cardCx)
+                        translationY = p * (blockCy - cardCy)
+                    }
+                }
         ) {
         HorizontalPager(
             state = pager,
@@ -7350,7 +7362,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "124", last = true)
+            IosRow("构建号", "125", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7604,7 +7616,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "124", last = true)
+            IosRow("构建号", "125", last = true)
         }
 
         IosSection(
