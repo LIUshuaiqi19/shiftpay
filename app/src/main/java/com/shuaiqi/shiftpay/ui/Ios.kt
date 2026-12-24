@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -699,13 +701,27 @@ fun IosGrabber() {
 fun IosInlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
+    // 首帧只画「壳」：白底 + 把手。真正的几十个按钮、色板、文本测量留到下一帧再组合，
+    // 于是那次掉帧发生在动画途中，而不是手指刚点下去那一下（之前"第一次弹出卡一下"就是这个）
+    var bodyReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        appeared = true
+        withFrameNanos { }
+        bodyReady = true
+    }
     val prog by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
         // 起手快、收尾稳：比线性 tween 更像「整块玻璃片弹上来」
-        animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 1f, stiffness = 620f),
         label = "inlineSheet"
     )
+    // 下拉关闭：跟手位移，松手过半就关，否则弹回去。
+    // dragY 用普通 State 直接写，跟手没有一帧延迟；回弹才走 Animatable
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val settle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissAt = with(density) { 88.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
         // 遮罩：吃点击，点外面就关
         Box(
@@ -718,19 +734,56 @@ fun IosInlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() ->
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .graphicsLayer { translationY = (1f - prog) * size.height }
+                .graphicsLayer { translationY = (1f - prog) * size.height + dragY }
                 .heightIn(max = (cfg.screenHeightDp * 0.88f).dp)
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(Surface1)
                 .navigationBarsPadding()
                 .imePadding()
+                // 把手 + 标题区一起当「可以拉的地方」：内容本身是竖向滚动的，
+                // 手势只挂在顶这一条上，才不会和滚动抢
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 14.dp),
             content = {
-                IosGrabber()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = { },
+                                onVerticalDrag = { change, dy ->
+                                    change.consume()
+                                    // 只允许往下拉，往上不理
+                                    dragY = (dragY + dy).coerceAtLeast(0f)
+                                },
+                                onDragEnd = {
+                                    if (dragY > dismissAt) onDismiss()
+                                    else scope.launch {
+                                        settle.snapTo(dragY)
+                                        settle.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.85f, stiffness = 520f)
+                                        ) { dragY = value }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        settle.snapTo(dragY)
+                                        settle.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.85f, stiffness = 520f)
+                                        ) { dragY = value }
+                                    }
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosGrabber()
+                }
                 Spacer(Modifier.height(10.dp))
-                content()
+                if (bodyReady) content() else Spacer(Modifier.height(1.dp))
             }
         )
     }

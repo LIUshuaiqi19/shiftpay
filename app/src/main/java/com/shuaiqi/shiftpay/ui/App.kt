@@ -186,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.03"
+private const val APP_VERSION = "3.04"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1624,29 +1624,6 @@ private fun LiquidBackground(settings: Settings) {
  * - 长按：胶囊长大、变透明，露出折射和彩虹衍射边，可以跟着手指在 dock 上左右跑，
  *   松手落在哪一格就切到哪一格。
  */
-/**
- * dock 的染色，参数逐字照 Lumi 的 FloatingGlass.Navigation
- * （lumibooks/ui/components/FloatingGlass.kt）：
- * 颜色只有两个来源——浅色是白，深色是 #252528、顶上一档 #38383C；
- * 不透明度也不是线性的：0→0.55 段从 0.96 一路降到 0.46（深色 +0.075），0.55→1 段再降到 0.22。
- */
-private fun lumiNavOpacity(t: Float, dark: Boolean): Float {
-    val v = t.coerceIn(0f, 1f)
-    val middle = 0.46f + if (dark) 0.075f else 0f
-    return if (v < 0.55f) 0.96f + (middle - 0.96f) * (v / 0.55f)
-    else middle + (middle - 0.22f) * (0.55f - v) / 0.45f
-}
-
-private fun lumiNavWash(t: Float, dark: Boolean): Brush {
-    val a = lumiNavOpacity(t, dark)
-    val base = if (dark) Color(0xFF252528) else Color.White
-    return Brush.verticalGradient(
-        0f to (if (dark) Color(0xFF38383C) else base).copy(alpha = (a + 0.055f).coerceAtMost(1f)),
-        0.42f to base.copy(alpha = a),
-        1f to base.copy(alpha = (a + 0.025f).coerceAtMost(1f))
-    )
-}
-
 @Composable
 private fun GlassTabBar(
     tab: Int,
@@ -1788,7 +1765,7 @@ private fun GlassTabBar(
                                     drawGlassSample(backdrop, dockPos, zoom = 1.05f)
                                     // 表面染色：Lumi 的三段 wash，顶上一档更亮、底部一条极淡的回光
                                     drawRoundRect(
-                                        brush = lumiNavWash(backdrop.tint, p.dark),
+                                        brush = lumiGlassWash(backdrop.tint, p.dark, 0.46f),
                                         cornerRadius = CornerRadius(cr, cr)
                                     )
                                     // 底部内阴影：玻璃的厚度压在下沿（Lumi InnerShadow 4dp / 0.04 的放大版）
@@ -2272,6 +2249,21 @@ private fun CalendarTab(
             scope.launch { listState.animateScrollToItem(yi * 4 + row) }
         }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val yp = LocalPalette.current
+        val yBackdrop = LocalGlassBackdrop.current
+        // 年视图不是卡片，是铺满屏的一整面「年历墙」：背景图在下面的时候，
+        // 一月的数字、月份名、色块全压在画上，看不清。这里压一层跟主题深浅对应的雾——
+        // 浅色盖白、深色盖近黑，只有真解出了背景图才需要
+        if (yBackdrop.hasImage) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (yp.dark) Color(0xFF0B0B0D).copy(alpha = 0.80f)
+                        else Color.White.copy(alpha = 0.78f)
+                    )
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -6774,7 +6766,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "114", last = true)
+            IosRow("构建号", "115", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6891,7 +6883,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "114", last = true)
+            IosRow("构建号", "115", last = true)
         }
 
         IosSection(

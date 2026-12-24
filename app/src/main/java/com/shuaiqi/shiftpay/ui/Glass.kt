@@ -325,10 +325,37 @@ private fun LiquidPanel(
  *
  * 跟 [LiquidPanel] 的区别在于——它是真透镜，不是一块白玻璃：
  * - 背景真采样进来，而且放大 6%（边缘能看到「更外圈」的背景，像透过有厚度的玻璃）
- * - 染色按 Lumi 的公式给得很淡：白 alpha ≈ 0.32 − 0.28 × 通透度，45% 通透只有 0.19
+ * - 染色按 Lumi 的公式：Action 档基准 0.34，通透度走 0.96→0.46→0.22 那条分段曲线
  * - 模糊只有 3.5dp 左右，背景的明暗走向还看得清；糊到 10dp 就成一片灰雾了
  * - 边缘一圈 1px 轮廓光（左上亮、右下淡），底部一道 4dp 内阴影，外面 20dp 投影
  */
+/**
+ * 玻璃染色，公式逐字照 Lumi 的 FloatingGlass（lumibooks/ui/components/FloatingGlass.kt）。
+ *
+ * [tint] 是那一档玻璃自己的基准值：Lumi 里 Action(圆钮) 0.34、Filter 0.38、Search 0.44、
+ * Navigation(dock) 0.46。[t] 是用户拖的「通透度」。
+ *
+ * 不透明度不是线性的：0→0.55 段从 0.96 一路降到中间值，0.55→1 段再降到 0.22。
+ * 之前这里写成 `0.40 - 0.38×t`，推到头就只剩 0.077，圆钮基本透明——所以看着"太透"。
+ */
+internal fun lumiGlassOpacity(t: Float, dark: Boolean, tint: Float): Float {
+    val v = t.coerceIn(0f, 1f)
+    val middle = tint + if (dark) 0.075f else 0f
+    return if (v < 0.55f) 0.96f + (middle - 0.96f) * (v / 0.55f)
+    else middle + (middle - 0.22f) * (0.55f - v) / 0.45f
+}
+
+/** Lumi 的 wash：顶上一档更亮、0.42 处是本色、底边回一点光，三段搞定「玻璃有厚度」 */
+internal fun lumiGlassWash(t: Float, dark: Boolean, tint: Float): Brush {
+    val a = lumiGlassOpacity(t, dark, tint)
+    val base = if (dark) Color(0xFF252528) else Color.White
+    return Brush.verticalGradient(
+        0f to (if (dark) Color(0xFF38383C) else base).copy(alpha = (a + 0.055f).coerceAtMost(1f)),
+        0.42f to base.copy(alpha = a),
+        1f to base.copy(alpha = (a + 0.025f).coerceAtMost(1f))
+    )
+}
+
 @Composable
 private fun LumiGlassPanel(
     modifier: Modifier,
@@ -346,9 +373,9 @@ private fun LumiGlassPanel(
     val boost = backdrop.strength.coerceIn(0.5f, 1.5f)
     var posInWindow by remember { mutableStateOf(Offset.Zero) }
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
-    // 表面染色：通透度拉到最高时几乎不留白——玻璃就靠后面的东西撑起来，这是最直接的强弱旋钮
-    val veil = ((if (p.dark) 0.42f - tint * 0.34f else 0.40f - tint * 0.38f) * fill).coerceIn(0f, 0.55f)
-    val surface = if (p.dark) Color(0xFF101012).copy(alpha = veil) else Color.White.copy(alpha = veil)
+    // 表面染色：小件（圆钮、胶囊、开关）用 Lumi 的 Action 档基准 0.34，
+    // 再按「通透度」走它那条分段曲线。填充系数只在这里微调，不再靠减到 0.077 去"更透"
+    val wash = lumiGlassWash(tint, p.dark, 0.34f)
 
     Box(
         modifier = if (shadow) modifier.shadow(
@@ -380,7 +407,6 @@ private fun LumiGlassPanel(
                         start = Offset.Zero,
                         end = Offset(w, h)
                     )
-                    val topHl = 6.dp.toPx()
                     val innerA = if (p.dark) 0.07f else 0.045f
                     // 边沿折射带：外圈两三 dp 用更大的放大率再采一次背景，做出「玻璃有厚度」的位移。
                     // 带子太宽、放大率差太大，就会变成一圈硬邦邦的「双影」，所以这里刻意收窄，
@@ -440,21 +466,10 @@ private fun LumiGlassPanel(
                                 style = Stroke(width = edge * 1.6f)
                             )
                         }
-                        // 3 表面染色（很淡）
-                        drawRoundRect(color = surface, cornerRadius = corner)
-                        // 4 上沿一层很薄的厚度光
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = if (p.dark) 0.07f else 0.16f),
-                                    Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = topHl
-                            ),
-                            size = Size(w, topHl)
-                        )
-                        // 5 底部内阴影（Lumi innerShadow 4dp / 0.04）
+                        // 3 表面染色：Lumi 的三段 wash，顶上那一段已经比中间亮 0.055，
+                        //   所以不再额外叠一层厚度光，叠了就是一块白斑
+                        drawRoundRect(brush = wash, cornerRadius = corner)
+                        // 4 底部内阴影（Lumi innerShadow 4dp / 0.04）
                         val shade = 5.dp.toPx()
                         drawRect(
                             brush = Brush.verticalGradient(
@@ -465,7 +480,7 @@ private fun LumiGlassPanel(
                             topLeft = Offset(0f, h - shade),
                             size = Size(w, shade)
                         )
-                        // 6 1px 轮廓
+                        // 5 1px 轮廓
                         if (w > 2f && h > 2f) {
                             drawRoundRect(
                                 brush = outline,
