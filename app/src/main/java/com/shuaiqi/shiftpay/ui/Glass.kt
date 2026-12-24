@@ -197,19 +197,22 @@ private fun LiquidPanel(
                     // 通透度对分层玻璃也松一档：滑杆拉到最透时大卡片不该还像一块白瓷
                     val airy = (1.30f - tint * 0.56f).coerceIn(0.74f, 1.10f)
                     val topAlpha = (p.glassTop.alpha * fill * airy).coerceIn(0f, 1f)
-                    val botAlpha = (p.glassBottom.alpha * fill * airy).coerceIn(0f, 1f)
+                    // 上下两头的玻璃浓度必须贴得很近。
+                    // 差得多的时候，浅色底上卡片就是「上半白、下半灰紫」，矮卡片尤其明显——
+                    // 那就是用户反复说的「卡片上的灰色条纹」，不是投影也不是模糊。
+                    val botAlpha = (lerp(p.glassBottom, p.glassTop, 0.86f).alpha * fill * airy).coerceIn(0f, 1f)
                     val body = Brush.verticalGradient(
                         listOf(
                             p.glassTop.copy(alpha = topAlpha),
                             p.glassBottom.copy(alpha = botAlpha)
                         )
                     )
-                    // 厚度：顶部一层白，越亮的主题越明显
-                    val thick = radiusPx * 0.5f + 8.dp.toPx()
+                    // 厚度：顶部一层白，但只占卡片最上面一小条，而且不能盖过矮卡片的一半
+                    val thick = (radiusPx * 0.30f + 4.dp.toPx()).coerceAtMost(h * 0.16f)
                     val topGlow = Brush.verticalGradient(
                         colors = listOf(
                             Color.White.copy(
-                                alpha = ((if (p.dark) 0.10f else 0.52f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
+                                alpha = ((if (p.dark) 0.10f else 0.30f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
                             ),
                             Color.Transparent
                         ),
@@ -367,29 +370,32 @@ private fun LumiGlassPanel(
                     )
                     val topHl = 6.dp.toPx()
                     val innerA = if (p.dark) 0.07f else 0.045f
-                    // 边沿折射环：外圈几 dp 用更大的放大率再采一次背景，做出「玻璃有厚度」的位移
-                    val ring = (2.2f + 1.9f * boost).dp.toPx().coerceAtMost(minOf(w, h) * 0.24f)
-                    val outerPath = Path().apply {
-                        addRoundRect(RoundRect(Rect(0f, 0f, w, h), corner))
-                    }
-                    val innerPath = Path().apply {
+                    // 边沿折射带：外圈两三 dp 用更大的放大率再采一次背景，做出「玻璃有厚度」的位移。
+                    // 带子太宽、放大率差太大，就会变成一圈硬邦邦的「双影」，所以这里刻意收窄，
+                    // 并且分三层（zoom 递增）过渡，断点不那么扎眼。
+                    val ring = (1.8f + 1.1f * boost).dp.toPx().coerceAtMost(minOf(w, h) * 0.16f)
+                    val ringB = ring * 1.7f
+                    fun ringPath(inset: Float) = Path().apply {
                         addRoundRect(
                             RoundRect(
-                                Rect(ring, ring, w - ring, h - ring),
+                                Rect(inset, inset, w - inset, h - inset),
                                 CornerRadius(
-                                    (rPx - ring).coerceAtLeast(0.5f),
-                                    (rPx - ring).coerceAtLeast(0.5f)
+                                    (rPx - inset).coerceAtLeast(0.5f),
+                                    (rPx - inset).coerceAtLeast(0.5f)
                                 )
                             )
                         )
                     }
+                    val outerPath = Path().apply {
+                        addRoundRect(RoundRect(Rect(0f, 0f, w, h), corner))
+                    }
                     // 环上的彩边：只在左上到右下这条对角上过一点青和洋红，不绕整圈
                     val fringe = Brush.linearGradient(
                         listOf(
-                            Color(0xFF8FE0FF).copy(alpha = (if (p.dark) 0.18f else 0.24f) * boost),
+                            Color(0xFF8FE0FF).copy(alpha = (if (p.dark) 0.16f else 0.20f) * boost),
                             Color.Transparent,
                             Color.Transparent,
-                            Color(0xFFFF9BE0).copy(alpha = (if (p.dark) 0.12f else 0.16f) * boost)
+                            Color(0xFFFF9BE0).copy(alpha = (if (p.dark) 0.10f else 0.14f) * boost)
                         ),
                         start = Offset(0f, 0f),
                         end = Offset(w, h)
@@ -397,25 +403,30 @@ private fun LumiGlassPanel(
                     onDrawBehind {
                         // 1 整块采样：放大一点点，边沿能看到「更外圈」的背景
                         drawGlassSample(backdrop, posInWindow, zoom = 1.05f + 0.04f * boost)
-                        // 2 边沿再过一次更大的放大率：折射位移，玻璃的厚度感就在这一圈
-                        if (w > ring * 2.6f && h > ring * 2.6f && ring > 0.5f) {
+                        // 2 边沿折射：三层带子，靠外放大少、靠内放大到最大，过渡自然一点
+                        if (w > ringB * 2.2f && h > ringB * 2.2f && ring > 0.4f) {
+                            val z0 = 1.05f + 0.04f * boost
                             clipPath(outerPath) {
-                                clipPath(innerPath, ClipOp.Difference) {
-                                    drawGlassSample(backdrop, posInWindow, zoom = 1.10f + 0.22f * boost)
+                                clipPath(ringPath(ringB), ClipOp.Difference) {
+                                    drawGlassSample(backdrop, posInWindow, zoom = z0 + 0.05f)
+                                }
+                                clipPath(ringPath(ring * 0.85f)) {
+                                    clipPath(ringPath(ring * 0.30f), ClipOp.Difference) {
+                                        drawGlassSample(backdrop, posInWindow, zoom = z0 + 0.11f)
+                                    }
                                 }
                             }
-                            if (diffract) {
-                                drawRoundRect(
-                                    brush = fringe,
-                                    topLeft = Offset(edge / 2f, edge / 2f),
-                                    size = Size(w - edge, h - edge),
-                                    cornerRadius = CornerRadius(
-                                        (rPx - edge / 2f).coerceAtLeast(0f),
-                                        (rPx - edge / 2f).coerceAtLeast(0f)
-                                    ),
-                                    style = Stroke(width = ring)
-                                )
-                            }
+                            // 带子的外沿一道细亮线，把折射位移收干净；彩边也只在这条线上
+                            drawRoundRect(
+                                brush = if (diffract) fringe else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
+                                topLeft = Offset(edge / 2f, edge / 2f),
+                                size = Size(w - edge, h - edge),
+                                cornerRadius = CornerRadius(
+                                    (rPx - edge / 2f).coerceAtLeast(0f),
+                                    (rPx - edge / 2f).coerceAtLeast(0f)
+                                ),
+                                style = Stroke(width = edge * 1.6f)
+                            )
                         }
                         // 3 表面染色（很淡）
                         drawRoundRect(color = surface, cornerRadius = corner)

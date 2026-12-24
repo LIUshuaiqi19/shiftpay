@@ -98,9 +98,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -108,6 +112,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.lerp
@@ -181,7 +186,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.98"
+private const val APP_VERSION = "2.99"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1842,6 +1847,9 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
             )
 
             // 选中 / 拖动中的胶囊
+            // 托起来拖动时它也是一块真玻璃：把身后那片背景采进来，边沿再折射一圈，
+            // 染色压到几乎不留白——不然就是一块白塑料在 dock 上滑。
+            var pillPos by remember { mutableStateOf(Offset.Zero) }
             Box(
                 modifier = Modifier
                     .offset {
@@ -1851,18 +1859,51 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                         )
                     }
                     .size(pillW, pillH)
+                    .onGloballyPositioned { pillPos = it.positionInWindow() }
                     .clip(RoundedCornerShape(50))
+                    .then(
+                        if (look == Look.GLASS && dragging) Modifier.drawBehind {
+                            val w = size.width
+                            val h = size.height
+                            val cr = h / 2f
+                            val boost2 = backdrop.strength.coerceIn(0.5f, 1.5f)
+                            drawGlassSample(backdrop, pillPos, zoom = 1.06f)
+                            val ring2 = (1.8f + 1.1f * boost2).dp.toPx().coerceAtMost(h * 0.30f)
+                            val ringB2 = ring2 * 1.7f
+                            fun rp(inset: Float) = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        Rect(inset, inset, w - inset, h - inset),
+                                        CornerRadius(
+                                            (cr - inset).coerceAtLeast(0.5f),
+                                            (cr - inset).coerceAtLeast(0.5f)
+                                        )
+                                    )
+                                )
+                            }
+                            if (w > ringB2 * 2.2f && ring2 > 0.4f) {
+                                clipPath(rp(ringB2), ClipOp.Difference) {
+                                    drawGlassSample(backdrop, pillPos, zoom = 1.10f + 0.04f * boost2)
+                                }
+                                clipPath(rp(ring2 * 0.85f)) {
+                                    clipPath(rp(ring2 * 0.30f), ClipOp.Difference) {
+                                        drawGlassSample(backdrop, pillPos, zoom = 1.16f + 0.05f * boost2)
+                                    }
+                                }
+                            }
+                        } else Modifier
+                    )
                     .background(
                         Brush.verticalGradient(
                             listOf(
                                 if (dragging) {
-                                    if (p.dark) p.blue.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.30f)
+                                    if (p.dark) p.blue.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.10f)
                                 } else {
                                     lerp(p.blue, Color.White, if (p.dark) 0f else 0.86f)
                                         .copy(alpha = if (p.dark) 0.34f else 0.95f)
                                 },
                                 if (dragging) {
-                                    if (p.dark) p.blue.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.14f)
+                                    if (p.dark) p.blue.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.04f)
                                 } else {
                                     lerp(p.blue, Color.White, if (p.dark) 0f else 0.91f)
                                         .copy(alpha = if (p.dark) 0.26f else 0.78f)
@@ -1879,7 +1920,7 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (dragging) 0.34f else 0.52f),
+                                    Color.White.copy(alpha = if (dragging) 0.16f else 0.52f),
                                     Color.Transparent
                                 )
                             )
@@ -1890,14 +1931,14 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                     Modifier
                         .fillMaxSize()
                         .border(
-                            1.dp,
+                            1.2.dp,
                             Brush.sweepGradient(
                                 listOf(
-                                    p.blue.copy(alpha = if (dragging) 0.55f else 0.22f),
-                                    p.purple.copy(alpha = if (dragging) 0.42f else 0.16f),
+                                    Color(0xFF6FD8FF).copy(alpha = if (dragging) 0.62f else 0.22f),
+                                    Color(0xFFFF86DC).copy(alpha = if (dragging) 0.50f else 0.16f),
                                     Color.Transparent,
-                                    p.orange.copy(alpha = if (dragging) 0.30f else 0.10f),
-                                    p.blue.copy(alpha = if (dragging) 0.55f else 0.22f)
+                                    Color(0xFFFFD86A).copy(alpha = if (dragging) 0.42f else 0.10f),
+                                    Color(0xFF6FD8FF).copy(alpha = if (dragging) 0.62f else 0.22f)
                                 )
                             ),
                             RoundedCornerShape(50)
@@ -5721,39 +5762,9 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                         }
                     }
                 }
-                // 一小段 dock：它面积最大，通透度调高以后差别最明显
-                GlassPanel(
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    radius = 28,
-                    elevation = 12,
-                    sample = true
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        repeat(4) { i ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (i == 0) Amber.copy(alpha = 0.28f)
-                                            else Color.White.copy(alpha = 0.18f)
-                                        )
-                                )
-                            }
-                        }
-                    }
-                }
+                // 一小段 dock：真身怎么画这里就怎么画——同一个药丸、同一颗选中胶囊、同一套图标，
+                // 滑杆调的是「这个」，滑完回首页看到的就是同一块玻璃
+                DockPreview()
             }
         }
 
@@ -6562,6 +6573,158 @@ private fun SfxTrimPage(path: String, onCancel: () -> Unit, onSaved: (Long) -> U
     }
 }
 
+/**
+ * 设置页里的 dock 预览：和首页那个是同一套画法（药丸底 + 选中胶囊 + 四个图标），
+ * 只是尺寸缩到 56dp。滑杆动的时候能直接看出通透度和边沿折射的变化。
+ */
+@Composable
+private fun DockPreview() {
+    val p = LocalPalette.current
+    val backdrop = LocalGlassBackdrop.current
+    val boost = backdrop.strength.coerceIn(0.5f, 1.5f)
+    val tint = backdrop.tint.coerceIn(0f, 1f)
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .shadow(
+                elevation = 20.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = if (p.dark) 0.22f else 0.06f),
+                spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.12f)
+            )
+            .onGloballyPositioned { pos = it.positionInWindow() }
+            .clip(shape)
+            .drawBehind {
+                val w = size.width
+                val h = size.height
+                val cr = h / 2f
+                drawGlassSample(backdrop, pos, zoom = 1.05f)
+                drawRoundRect(
+                    color = if (p.dark) Color(0xFF101012).copy(alpha = (0.42f - tint * 0.34f).coerceIn(0f, 0.55f))
+                    else Color.White.copy(alpha = (0.40f - tint * 0.38f).coerceIn(0f, 0.55f)),
+                    cornerRadius = CornerRadius(cr, cr)
+                )
+                val topHl = 7.dp.toPx()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (p.dark) 0.07f else 0.14f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = topHl
+                    ),
+                    size = Size(w, topHl)
+                )
+                val shade = 6.dp.toPx()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = if (p.dark) 0.08f else 0.04f)),
+                        startY = h - shade,
+                        endY = h
+                    ),
+                    topLeft = Offset(0f, h - shade),
+                    size = Size(w, shade)
+                )
+                val stroke = 1.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (p.dark) 0.44f else 0.58f),
+                            Color.White.copy(alpha = 0.05f),
+                            Color.White.copy(alpha = if (p.dark) 0.20f else 0.30f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(w, h)
+                    ),
+                    topLeft = Offset(stroke / 2f, stroke / 2f),
+                    size = Size(w - stroke, h - stroke),
+                    cornerRadius = CornerRadius(
+                        (cr - stroke / 2f).coerceAtLeast(0f),
+                        (cr - stroke / 2f).coerceAtLeast(0f)
+                    ),
+                    style = Stroke(width = stroke)
+                )
+                // 边沿折射带：跟真身同一层
+                val ring = (1.8f + 1.1f * boost).dp.toPx().coerceAtMost(h * 0.30f)
+                val ringB = ring * 1.7f
+                fun rp(inset: Float) = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            Rect(inset, inset, w - inset, h - inset),
+                            CornerRadius(
+                                (cr - inset).coerceAtLeast(0.5f),
+                                (cr - inset).coerceAtLeast(0.5f)
+                            )
+                        )
+                    )
+                }
+                if (w > ringB * 2.2f && ring > 0.4f) {
+                    clipPath(rp(ringB), ClipOp.Difference) {
+                        drawGlassSample(backdrop, pos, zoom = 1.10f + 0.04f * boost)
+                    }
+                    clipPath(rp(ring * 0.85f)) {
+                        clipPath(rp(ring * 0.30f), ClipOp.Difference) {
+                            drawGlassSample(backdrop, pos, zoom = 1.16f + 0.05f * boost)
+                        }
+                    }
+                }
+            }
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val segW = maxWidth / TAB_COUNT
+            // 选中胶囊：位置、颜色、彩虹边都照真身
+            Box(
+                modifier = Modifier
+                    .offset(x = 7.dp, y = 5.dp)
+                    .width(segW - 14.dp)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                lerp(p.blue, Color.White, if (p.dark) 0f else 0.86f)
+                                    .copy(alpha = if (p.dark) 0.34f else 0.92f),
+                                lerp(p.blue, Color.White, if (p.dark) 0f else 0.91f)
+                                    .copy(alpha = if (p.dark) 0.26f else 0.72f)
+                            )
+                        )
+                    )
+                    .border(
+                        1.2.dp,
+                        Brush.sweepGradient(
+                            listOf(
+                                Color(0xFF6FD8FF).copy(alpha = 0.30f),
+                                Color(0xFFFF86DC).copy(alpha = 0.24f),
+                                Color.Transparent,
+                                Color(0xFFFFD86A).copy(alpha = 0.16f),
+                                Color(0xFF6FD8FF).copy(alpha = 0.30f)
+                            )
+                        ),
+                        RoundedCornerShape(50)
+                    )
+            )
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    IosTabGlyph(IosTabIcon.Calendar, true, p.blue, 21.dp, halo = 0f)
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    IosTabGlyph(IosTabIcon.Money, false, p.dim, 21.dp, halo = 0f)
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    IosTabGlyph(IosTabIcon.Pension, false, p.dim, 21.dp, halo = 0f)
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    IosTabGlyph(IosTabIcon.Person, false, p.dim, 21.dp, halo = 0f)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
     SubPage(
@@ -6764,7 +6927,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "109", last = true)
+            IosRow("构建号", "110", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6881,7 +7044,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "109", last = true)
+            IosRow("构建号", "110", last = true)
         }
 
         IosSection(
