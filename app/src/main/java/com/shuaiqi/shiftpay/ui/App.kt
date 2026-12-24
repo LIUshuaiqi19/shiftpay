@@ -180,7 +180,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.96"
+private const val APP_VERSION = "2.97"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1541,19 +1541,39 @@ private fun LiquidBackground(settings: Settings) {
         if (settings.bgImage.isNotBlank()) {
             val bmp by produceState<android.graphics.Bitmap?>(null, settings.bgImage) {
                 value = withContext(Dispatchers.IO) {
-                    runCatching { android.graphics.BitmapFactory.decodeFile(settings.bgImage) }.getOrNull()
+                    runCatching {
+                        // 先量一次尺寸，按长边降到 1280 再解：原图动辄 4000px，
+                        // 大图上做十几 dp 的高斯模糊，GPU 会按块算，块与块接缝就是一片灰格子
+                        val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(settings.bgImage, probe)
+                        var sample = 1
+                        val long = maxOf(probe.outWidth, probe.outHeight)
+                        while (long / sample > 1280) sample *= 2
+                        android.graphics.BitmapFactory.decodeFile(
+                            settings.bgImage,
+                            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                        )
+                    }.getOrNull()
                 }
             }
             // 背景图是异步解码的：图到了要重录一遍，不然玻璃里永远是没图的那一版
             LaunchedEffect(bmp) { backdrop.needsRecord = true }
-            bmp?.let { b ->
+            val b = bmp
+            // 图没解出来（换过手机、文件被清）就什么都不压：绝不能只盖一层遮罩当背景
+            if (b != null) {
                 Image(
                     bitmap = b.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (settings.bgBlur > 0.5f) Modifier.blur(settings.bgBlur.dp) else Modifier)
+                        .then(
+                            if (settings.bgBlur > 0.5f) {
+                                Modifier.blur(settings.bgBlur.coerceIn(0f, 24f).dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
             }
             val veil = if (p.dark) {
@@ -1561,18 +1581,20 @@ private fun LiquidBackground(settings: Settings) {
             } else {
                 Color.White.copy(alpha = (0.08f + settings.bgDim * 0.80f).coerceIn(0f, 0.94f))
             }
-            Box(Modifier.fillMaxSize().background(veil))
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        listOf(
-                            (if (p.dark) Color.Black else Color.White).copy(alpha = 0.12f),
-                            Color.Transparent,
-                            (if (p.dark) Color.Black else Color.White).copy(alpha = 0.18f)
+            if (b != null) Box(Modifier.fillMaxSize().background(veil))
+            if (b != null) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(
+                                (if (p.dark) Color.Black else Color.White).copy(alpha = 0.12f),
+                                Color.Transparent,
+                                (if (p.dark) Color.Black else Color.White).copy(alpha = 0.18f)
+                            )
                         )
                     )
                 )
-            )
+            }
             return@Box
         }
         // 默认背景就是一层纯底色：不再画那三团渐变光斑。
@@ -5839,7 +5861,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
         ) {
             IosRow(
                 label = "背景图",
-                value = if (settings.bgImage.isBlank()) "渐变底" else "已设置",
+                value = if (settings.bgImage.isBlank()) "默认（纯色）" else "已设置",
                 chevron = true,
                 onClick = { picker.launch("image/*") }
             )
@@ -5850,9 +5872,9 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             IosSliderRow(
                 label = "模糊程度",
                 value = settings.bgBlur,
-                range = 0f..30f,
+                range = 0f..24f,
                 valueText = "${settings.bgBlur.toInt()} dp",
-                hint = "0 是清晰的照片，30 基本糊成色块；大图糊起来更吃性能，卡就调小点"
+                hint = "0 是清晰的照片，24 基本糊成色块；糊太大老机器上会出灰格子，卡就调小点"
             ) { onSettings(settings.copy(bgBlur = it)) }
             IosDivider(16.dp)
             IosSliderRow(
@@ -6745,7 +6767,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "107", last = true)
+            IosRow("构建号", "108", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6862,7 +6884,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "107", last = true)
+            IosRow("构建号", "108", last = true)
         }
 
         IosSection(

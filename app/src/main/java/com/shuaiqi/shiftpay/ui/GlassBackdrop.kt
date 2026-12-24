@@ -1,6 +1,9 @@
 package com.shuaiqi.shiftpay.ui
 
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -50,11 +53,13 @@ class GlassBackdropState {
     var needsRecord: Boolean = true
     var lastBlurDp: Float = -1f
 
-    var sample: GlassSample = GlassSample.MID
+    // 下面三项是「读」的状态：滑杆一动要让玻璃立刻重画，所以必须是 State。
+    // 上面的 layer/origin/needsRecord 只在 draw 里写，用普通字段，免得反过来触发重绘。
+    var sample: GlassSample by mutableStateOf(GlassSample.MID)
     /** 通透度 0..1：越大越透（染色越淡） */
-    var tint: Float = 0.45f
+    var tint: Float by mutableStateOf(0.45f)
     /** 光学强度 0.5..1.5：rim 与彩虹衍射的倍率 */
-    var strength: Float = 1f
+    var strength: Float by mutableStateOf(1f)
 }
 
 val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdropState() }

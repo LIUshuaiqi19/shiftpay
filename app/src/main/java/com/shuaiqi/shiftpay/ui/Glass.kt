@@ -216,7 +216,7 @@ private fun LiquidPanel(
                     val bottomShade = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.Black.copy(alpha = if (p.dark) 0.18f else 0.055f)
+                            Color.Black.copy(alpha = if (p.dark) 0.18f else 0.022f)
                         ),
                         startY = h - thick * 0.55f,
                         endY = h
