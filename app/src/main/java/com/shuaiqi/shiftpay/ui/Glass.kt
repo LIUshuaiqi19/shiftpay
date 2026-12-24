@@ -156,6 +156,7 @@ private fun LiquidPanel(
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
+    val diffract = LocalGlassDiffraction.current
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
@@ -207,7 +208,7 @@ private fun LiquidPanel(
                     // 左上受光 → 右下背光，一圈斜向明暗
                     val rim = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (p.dark) 0.30f else 0.64f),
+                            Color.White.copy(alpha = if (p.dark) 0.34f else if (diffract) 0.82f else 0.64f),
                             Color.White.copy(alpha = if (p.dark) 0.07f else 0.13f),
                             p.specular.copy(alpha = if (p.dark) 0.05f else 0.10f),
                             Color.White.copy(alpha = if (p.dark) 0.22f else 0.44f)
@@ -245,6 +246,55 @@ private fun LiquidPanel(
                                 style = Stroke(width = rimStroke)
                             )
                         }
+                        // 3.5 衍射：沿边缘一圈彩色扫掠（青→洋红→金），玻璃把光拆开的那层彩虹
+                        if (diffract && w > 12f && h > 12f) {
+                            val a = if (p.dark) 0.26f else 0.34f
+                            val sweep = Brush.sweepGradient(
+                                colors = listOf(
+                                    Color(0xFF6FD8FF).copy(alpha = a),
+                                    Color(0xFFFF86DC).copy(alpha = a * 0.82f),
+                                    Color.Transparent,
+                                    Color(0xFFFFD86A).copy(alpha = a * 0.70f),
+                                    Color(0xFF6FD8FF).copy(alpha = a)
+                                ),
+                                center = Offset(w / 2f, h / 2f)
+                            )
+                            val outStroke = 1.7.dp.toPx()
+                            drawRoundRect(
+                                brush = sweep,
+                                topLeft = Offset(outStroke / 2f, outStroke / 2f),
+                                size = Size(w - outStroke, h - outStroke),
+                                cornerRadius = CornerRadius(
+                                    (radiusPx - outStroke / 2f).coerceAtLeast(0f),
+                                    (radiusPx - outStroke / 2f).coerceAtLeast(0f)
+                                ),
+                                style = Stroke(width = outStroke)
+                            )
+                            // 内圈再收一档，颜色反过来，制造两层色散
+                            val inStroke = 1.0.dp.toPx()
+                            val inset2 = outStroke + inStroke * 1.4f
+                            if (w - inset2 * 2f > 4f && h - inset2 * 2f > 4f) {
+                                drawRoundRect(
+                                    brush = Brush.sweepGradient(
+                                        colors = listOf(
+                                            Color(0xFFFFC46A).copy(alpha = a * 0.55f),
+                                            Color(0xFF7BE0FF).copy(alpha = a * 0.45f),
+                                            Color.Transparent,
+                                            Color(0xFFE58CFF).copy(alpha = a * 0.48f),
+                                            Color(0xFFFFC46A).copy(alpha = a * 0.55f)
+                                        ),
+                                        center = Offset(w / 2f, h / 2f)
+                                    ),
+                                    topLeft = Offset(inset2, inset2),
+                                    size = Size(w - inset2 * 2f, h - inset2 * 2f),
+                                    cornerRadius = CornerRadius(
+                                        (radiusPx - inset2).coerceAtLeast(0f),
+                                        (radiusPx - inset2).coerceAtLeast(0f)
+                                    ),
+                                    style = Stroke(width = inStroke)
+                                )
+                            }
+                        }
                         // 4 折射收边：上沿亮线 + 下沿冷线（只在中间一段，不顶到圆角）
                         if (refraction && w > 8f && h > 8f) {
                             val sidePad = (radiusPx * 0.85f).coerceAtMost(w * 0.28f)
@@ -260,6 +310,36 @@ private fun LiquidPanel(
                                     size = Size(lineW, hairStroke),
                                     cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
                                 )
+                                // 色散：同一道光被拆成青（偏上）与洋红（偏下）两条
+                                if (diffract) {
+                                    val d = 0.9.dp.toPx()
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color(0xFF6FD8FF).copy(alpha = if (p.dark) 0.20f else 0.28f),
+                                                Color.Transparent
+                                            ),
+                                            startY = inset - d,
+                                            endY = inset - d + hairStroke * 1.8f
+                                        ),
+                                        topLeft = Offset(sidePad, inset - d),
+                                        size = Size(lineW, hairStroke),
+                                        cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
+                                    )
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color(0xFFFF86DC).copy(alpha = if (p.dark) 0.16f else 0.22f)
+                                            ),
+                                            startY = inset + d,
+                                            endY = inset + d + hairStroke * 1.8f
+                                        ),
+                                        topLeft = Offset(sidePad, inset + d),
+                                        size = Size(lineW, hairStroke),
+                                        cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
+                                    )
+                                }
                                 drawRoundRect(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(

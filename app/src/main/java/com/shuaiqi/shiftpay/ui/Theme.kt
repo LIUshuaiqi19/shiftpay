@@ -259,3 +259,6 @@ fun lookOf(key: String?): Look = when (key) {
 }
 
 val LocalLook = staticCompositionLocalOf { Look.GLASS }
+
+/** 玻璃强衍射（彩虹边 + 色散）：实验室可关，关掉只画基础 rim */
+val LocalGlassDiffraction = staticCompositionLocalOf { true }

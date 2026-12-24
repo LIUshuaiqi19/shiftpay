@@ -176,7 +176,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.90"
+private const val APP_VERSION = "2.91"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -245,7 +245,10 @@ fun App() {
 
     ShiftPayTheme(dark, settings.accent, settings.desat) {
         // 组件材质（液态玻璃 / 磨砂 / 扁平）从这里一路往下传，GlassPanel 和 dock 都读它
-        CompositionLocalProvider(LocalLook provides lookOf(settings.look)) {
+        CompositionLocalProvider(
+            LocalLook provides lookOf(settings.look),
+            LocalGlassDiffraction provides settings.labGlassDiffraction
+        ) {
             SplashHost(ready = ready) {
                 AppBody(store, settings, onReady = { ready = true }) {
                     settings = it
@@ -2374,10 +2377,6 @@ private fun CalendarTab(
         }
         IosDropMenu(menuOpen, { menuOpen = false }) {
             IosRow(
-                "年视图", value = "看全年", chevron = true, height = 42.dp,
-                onClick = { menuOpen = false; shownYear = ymNow.year; onYearView(true) }
-            )
-            IosRow(
                 "导入本月", value = "考勤表", chevron = true, height = 42.dp,
                 onClick = { menuOpen = false; importHint = true }
             )
@@ -2903,7 +2902,12 @@ private fun Legend(shifts: List<Shift> = listOf(Shift.DAY, Shift.MID, Shift.NIGH
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IosSwatch(shiftColor(s), 9.dp)
                 Spacer(Modifier.width(5.dp))
-                Text(s.cn, color = TextDim, style = IosType.caption2)
+                // 卡高是定死的（MONTH_CARD_H），这里按 10sp + 12sp 行高收着排，
+                // 不然 11sp 的默认行高会把字的下沿顶出卡片底边，看着像被切了一半
+                Text(
+                    s.cn, color = TextDim,
+                    style = IosType.caption2.copy(fontSize = 10.sp, lineHeight = 12.sp)
+                )
             }
         }
     }
@@ -2921,7 +2925,7 @@ private fun IosDropMenu(
     visible: Boolean,
     onDismiss: () -> Unit,
     width: Dp = 212.dp,
-    topPadding: Dp = 44.dp,
+    topPadding: Dp = 58.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!visible) return
@@ -6470,6 +6474,18 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
                     }
                 }
             )
+            // 玻璃的彩色衍射边（绕角一圈的彩虹 + 上沿色散）在低端机上会多一层混合，
+            // 单独给个开关：关掉只剩干净的白 rim
+            IosRow(
+                "玻璃衍射",
+                value = if (settings.labGlassDiffraction) "开" else "关",
+                height = 54.dp,
+                tail = {
+                    IosSwitch(settings.labGlassDiffraction) {
+                        onSettings(settings.copy(labGlassDiffraction = it))
+                    }
+                }
+            )
             // 高频埋点（每个滚动索引、每次按下都记一条）默认关：开着不卡但日志会被刷满，
             // 真要查年视图滚动的问题再打开
             IosRow(
@@ -6493,6 +6509,14 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
                     "从左边往右拖就是返回，这个手势一直都有；这个开关只管「要不要跟手预览」。" +
                         "开着：页面跟着手指挪、底下那页同步露出来、松手过三成才退；关掉：页面原地不动，划过去松手直接返回，省一点绘制。"
 ,
+                    color = TextDim, style = IosType.caption
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("玻璃衍射", color = TextMain, style = IosType.footnote.copy(fontWeight = FontWeight.SemiBold))
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "卡片、按钮、dock 的边缘那一圈彩虹（青 → 洋红 → 金）和上沿分出来的青/洋红两条色散线。" +
+                        "关掉之后只剩白 rim 和厚度，颜色更素，老机器能再省一点。",
                     color = TextDim, style = IosType.caption
                 )
                 Spacer(Modifier.height(12.dp))
@@ -6622,7 +6646,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "101", last = true)
+            IosRow("构建号", "102", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6739,7 +6763,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "101", last = true)
+            IosRow("构建号", "102", last = true)
         }
 
         IosSection(
@@ -7169,7 +7193,7 @@ private fun DayEditDialog(
             Text(" h", color = TextDim, style = IosType.subhead)
         }
 
-        if (onClear != null && rec != null) {
+        if (onClear != null) {
             Spacer(Modifier.height(12.dp))
             Box(
                 Modifier
@@ -7183,7 +7207,7 @@ private fun DayEditDialog(
             }
         }
 
-        Spacer(Modifier.height(if (onClear != null && rec != null) 8.dp else 20.dp))
+        Spacer(Modifier.height(if (onClear != null) 8.dp else 20.dp))
         Row(Modifier.fillMaxWidth()) {
             IosButton("取消", IosButtonStyle.Gray, Modifier.weight(1f)) { onDismiss() }
             Spacer(Modifier.width(10.dp))

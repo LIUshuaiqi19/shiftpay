@@ -188,6 +188,7 @@ data class Settings(
     val labPredictiveBack: Boolean = true,   // 二级页返回手势跟手（Android 13+）
     val labOneShot: Boolean = true,          // 月历 ↔ 年视图一镜到底
     val labDetailLog: Boolean = false,       // 详细日志：滚动/按下这类高频埋点（排障时才开）
+    val labGlassDiffraction: Boolean = true,  // 玻璃彩虹衍射边 + 色散（关掉更省电）
     // 第一次进来先让用户自己选排班方式，不默认三班倒
     val modeChosen: Boolean = false,
     // 轮班模板的结束日期（空 = 一直循环下去）
