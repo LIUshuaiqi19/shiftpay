@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Work
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -173,7 +174,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.86"
+private const val APP_VERSION = "2.87"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -6545,7 +6546,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "97", last = true)
+            IosRow("构建号", "98", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6662,7 +6663,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "97", last = true)
+            IosRow("构建号", "98", last = true)
         }
 
         IosSection(
@@ -6762,6 +6763,8 @@ private fun SubUpdate(onBack: () -> Unit) {
  */
 @Composable
 private fun SubDonate(onBack: () -> Unit) {
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
     SubPage("打赏", onBack) {
         IosSection(
             header = "先说清楚",
@@ -6828,8 +6831,36 @@ private fun SubDonate(onBack: () -> Unit) {
                 }
             }
         }
+
+        // 打赏页顺手把联系方式放在这：想反馈问题的人，多半是翻到这个页面来的。
+        IosSection(
+            header = "联系作者",
+            footer = "点一下这一行就复制。邮件回得慢，说 bug 请把「我的 → 运行日志」里复制的那段一起发过来。"
+        ) {
+            IosRow(
+                label = "邮箱",
+                value = DONATE_MAIL,
+                valueColor = Blue,
+                last = true,
+                onClick = {
+                    clip.setText(AnnotatedString(DONATE_MAIL))
+                    copied = true
+                },
+                tail = {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = if (copied) Icons.Filled.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = if (copied) "已复制" else "复制邮箱",
+                        tint = TextDim,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
     }
 }
+
+private const val DONATE_MAIL = "2936656278@qq.com"
 
 /**
  * 免责声明。

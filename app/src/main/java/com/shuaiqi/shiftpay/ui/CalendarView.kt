@@ -296,10 +296,13 @@ private val ST_DATE_BOLD = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.S
 private val ST_LABEL_12 = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
 private val ST_LABEL_10 = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
 private val ST_LABEL_9 = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-private val ST_FACTOR = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+private val ST_BADGE = TextStyle(fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+private val FACTOR2 = Color(0xFFF3C544)
+private val FACTOR2_INK = Color(0xFF4A3608)
+private val FACTOR3 = Color(0xFFD97614)
 private val ST_OT = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
 /** 色块里的加班小时数：块宽只有 45dp，得比外面小一号 */
-private val ST_OT_SMALL = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.Medium)
+private val ST_OT_SMALL = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Medium)
 private val DAY_TXT = Array(32) { if (it == 0) "" else it.toString() }
 
 /**
@@ -483,38 +486,38 @@ private fun CanvasGrid(
                     )
                 }
 
-                // 加班：跟日期同一行的右端，小字。色块再窄也放得下「3.5h」
+                // 加班小时数：下到第二行右端。原来它在日期那一行的右端，
+                // 正好跟新的倍数徽章抢同一块地方，只能让一个走。
                 val ot = rec?.ot ?: 0.0
-                if (!bare && showOt && ot > 0) {
-                    val tl = measurer.measure(
-                        text = trim1(ot) + "h",
-                        style = ST_OT_SMALL,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip
-                    )
+                val otLayout = if (!bare && showOt && ot > 0)
+                    measurer.measure(text = trim1(ot), style = ST_OT_SMALL, maxLines = 1, overflow = TextOverflow.Clip)
+                else null
+                if (otLayout != null) {
                     drawText(
-                        textLayoutResult = tl,
-                        color = if (hasBlock) dateInk.copy(alpha = 0.92f) else amber,
+                        textLayoutResult = otLayout,
+                        color = if (hasBlock) dateInk.copy(alpha = 0.9f) else amber,
                         topLeft = Offset(
-                            blockRight - tl.size.width - 3.dp.toPx(),
-                            blockTop + rowPad + 1.dp.toPx()
+                            blockRight - otLayout.size.width - 3.dp.toPx(),
+                            blockTop + cellH - otLayout.size.height - rowPad - 0.5.dp.toPx()
                         )
                     )
                 }
 
-                // 第二行：班次名 / 假期名 / 节日名，居中
+                // 第二行：班次名 / 假期名 / 节日名。改成左对齐，跟日期站成一条竖线，
+                // 右边腾出来的宽度留给加班小字，两个字就不会挨在一起。
                 if (label != null) {
-                    val labelStyle = when {
+                    val reserved = otLayout?.let { it.size.width + 4.dp.toPx() } ?: 0f
+                    val avail = (blockRight - blockLeft) - edge - 2.dp.toPx() - reserved
+                    var style = when {
                         shift != null && leaveRule == null && meta.festName[d] == null -> ST_LABEL_12
                         label.length >= 3 -> ST_LABEL_9
                         else -> ST_LABEL_10
                     }
-                    val tl = measurer.measure(
-                        text = label,
-                        style = labelStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip
-                    )
+                    var tl = measurer.measure(text = label, style = style, maxLines = 1, overflow = TextOverflow.Clip)
+                    if (tl.size.width > avail && style != ST_LABEL_9) {
+                        style = ST_LABEL_9
+                        tl = measurer.measure(text = label, style = style, maxLines = 1, overflow = TextOverflow.Clip)
+                    }
                     val color = when {
                         blockInk != null -> blockInk
                         meta.festName[d] != null -> holidayInk
@@ -523,14 +526,13 @@ private fun CanvasGrid(
                     drawText(
                         textLayoutResult = tl,
                         color = color,
-                        topLeft = Offset(
-                            blockLeft + (blockRight - blockLeft - tl.size.width) / 2f,
-                            blockTop + cellH - tl.size.height - rowPad
-                        )
+                        topLeft = Offset(blockLeft + edge, blockTop + cellH - tl.size.height - rowPad)
                     )
                 }
 
-                // 2 倍 / 3 倍角标：放在第二行最右，跟班次名不抢第一行的位置
+                // 2 倍 / 3 倍：色块右上角一枚小圆徽章。
+                // 以前是把「2」直接贴在班次名右边，字挨着字看着堵；现在挪进右上角这块空地里，
+                // 位置固定、颜色跳出来，几个月里哪几天翻倍一眼就能扫到。3 倍用深金+白字，2 倍用亮金+深字。
                 val factor = when {
                     leaveRule != null -> null
                     isHoliday -> "3"
@@ -538,19 +540,27 @@ private fun CanvasGrid(
                     else -> null
                 }
                 if (factor != null) {
-                    val tl = measurer.measure(
-                        text = factor,
-                        style = ST_FACTOR,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip
+                    val ft = measurer.measure(text = factor, style = ST_BADGE, maxLines = 1, overflow = TextOverflow.Clip)
+                    val bh = if (factor == "3") 11.dp.toPx() else 10.dp.toPx()
+                    val bx = blockRight - bh - 2.dp.toPx()
+                    val by = blockTop + 2.dp.toPx()
+                    // 一圈白边：中班是黄块，金徽章直接压上去会糊成一片
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.92f),
+                        topLeft = Offset(bx - 1.dp.toPx(), by - 1.dp.toPx()),
+                        size = Size(bh + 2.dp.toPx(), bh + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(bh, bh)
+                    )
+                    drawRoundRect(
+                        color = if (factor == "3") FACTOR3 else FACTOR2,
+                        topLeft = Offset(bx, by),
+                        size = Size(bh, bh),
+                        cornerRadius = CornerRadius(bh / 2f, bh / 2f)
                     )
                     drawText(
-                        textLayoutResult = tl,
-                        color = (blockInk ?: dimInk).copy(alpha = 0.8f),
-                        topLeft = Offset(
-                            blockRight - tl.size.width - 2.5.dp.toPx(),
-                            blockTop + cellH - tl.size.height - rowPad - 0.5.dp.toPx()
-                        )
+                        textLayoutResult = ft,
+                        color = if (factor == "3") Color.White else FACTOR2_INK,
+                        topLeft = Offset(bx + (bh - ft.size.width) / 2f, by + (bh - ft.size.height) / 2f)
                     )
                 }
 
