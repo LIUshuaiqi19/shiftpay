@@ -98,6 +98,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -180,7 +181,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.97"
+private const val APP_VERSION = "2.98"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1537,21 +1538,33 @@ private fun LiquidBackground(settings: Settings) {
             }
             .glassBackdropLayer(backdrop)
     ) {
-        // 自己设的背景图：模糊 + 遮罩都吃滑块，压住以后字还是看得清
+        // 自己设的背景图：模糊靠「先缩小再放大」做。
+        // 不在大图上挂 RenderEffect/Modifier.blur——一屏 2800px 的纹理在多数 GPU 上按块算，
+        // 块与块的接缝就是一道横贯屏幕的灰带，之前那些「灰色方块」就是这么来的。
         if (settings.bgImage.isNotBlank()) {
-            val bmp by produceState<android.graphics.Bitmap?>(null, settings.bgImage) {
+            // 模糊滑杆 0..24 分 5 档，跨档才重解一次，拖动时不反复解码
+            val step = (settings.bgBlur / 6f).toInt().coerceIn(0, 4)
+            val bmp by produceState<android.graphics.Bitmap?>(null, settings.bgImage, step) {
                 value = withContext(Dispatchers.IO) {
                     runCatching {
-                        // 先量一次尺寸，按长边降到 1280 再解：原图动辄 4000px，
-                        // 大图上做十几 dp 的高斯模糊，GPU 会按块算，块与块接缝就是一片灰格子
                         val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         android.graphics.BitmapFactory.decodeFile(settings.bgImage, probe)
+                        if (probe.outWidth <= 0 || probe.outHeight <= 0) return@runCatching null
                         var sample = 1
                         val long = maxOf(probe.outWidth, probe.outHeight)
-                        while (long / sample > 1280) sample *= 2
-                        android.graphics.BitmapFactory.decodeFile(
+                        while (long / sample > 1440) sample *= 2
+                        val full = android.graphics.BitmapFactory.decodeFile(
                             settings.bgImage,
                             android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                        ) ?: return@runCatching null
+                        // 再缩到长边 1000 → 190：越小越糊，铺回全屏时双线性放大就是柔光
+                        val target = intArrayOf(1000, 700, 480, 320, 190)[step]
+                        val ratio = target.toFloat() / maxOf(full.width, full.height).toFloat()
+                        if (ratio >= 1f) full else android.graphics.Bitmap.createScaledBitmap(
+                            full,
+                            (full.width * ratio).toInt().coerceAtLeast(24),
+                            (full.height * ratio).toInt().coerceAtLeast(24),
+                            true
                         )
                     }.getOrNull()
                 }
@@ -1565,15 +1578,8 @@ private fun LiquidBackground(settings: Settings) {
                     bitmap = b.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (settings.bgBlur > 0.5f) {
-                                Modifier.blur(settings.bgBlur.coerceIn(0f, 24f).dp)
-                            } else {
-                                Modifier
-                            }
-                        )
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
             val veil = if (p.dark) {
@@ -5751,16 +5757,7 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             }
         }
 
-        // 液态玻璃的光学参数：采样从背景图层真取像素，通透度决定染色多淡，强度管边缘光学
-        IosSection(header = "液态玻璃") {
-            IosSelectRow(
-                label = "采样质量",
-                value = settings.glassSample,
-                options = GlassSample.values().map { it.key to it.cn },
-                onPick = { onSettings(settings.copy(glassSample = it)) },
-                last = true
-            )
-        }
+        // 液态玻璃的手感：通透度决定染色多淡，强度管边沿折射与轮廓光
         IosSection(header = "玻璃手感") {
             IosSliderRow(
                 label = "通透度",
@@ -5873,8 +5870,8 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 label = "模糊程度",
                 value = settings.bgBlur,
                 range = 0f..24f,
-                valueText = "${settings.bgBlur.toInt()} dp",
-                hint = "0 是清晰的照片，24 基本糊成色块；糊太大老机器上会出灰格子，卡就调小点"
+                valueText = "${(settings.bgBlur / 24f * 100).toInt()}%",
+                hint = "不糊是清晰的照片，拉满基本就是一片色块；底图越糊，卡片上的字越清楚"
             ) { onSettings(settings.copy(bgBlur = it)) }
             IosDivider(16.dp)
             IosSliderRow(
@@ -6595,8 +6592,8 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
                     }
                 }
             )
-            // 玻璃的彩色衍射边（绕角一圈的彩虹 + 上沿色散）在低端机上会多一层混合，
-            // 单独给个开关：关掉只剩干净的白 rim
+            // 小元件（按钮/胶囊/dock）边上的那一点色散：低端机上会多一层混合，
+            // 单独给个开关，关掉只剩干净的白 rim
             IosRow(
                 "玻璃衍射",
                 value = if (settings.labGlassDiffraction) "开" else "关",
@@ -6636,8 +6633,8 @@ private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: (
                 Text("玻璃衍射", color = TextMain, style = IosType.footnote.copy(fontWeight = FontWeight.SemiBold))
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "卡片、按钮、dock 的边缘那一圈彩虹（青 → 洋红 → 金）和上沿分出来的青/洋红两条色散线。" +
-                        "关掉之后只剩白 rim 和厚度，颜色更素，老机器能再省一点。",
+                    "按钮、胶囊、dock 边上那一点青/洋红——玻璃把光拆开留下的色散。" +
+                        "只留在左上到右下这条对角上，不绕整圈；关掉之后只剩白 rim 和厚度，颜色更素，老机器也能省一点。",
                     color = TextDim, style = IosType.caption
                 )
                 Spacer(Modifier.height(12.dp))
@@ -6767,7 +6764,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "108", last = true)
+            IosRow("构建号", "109", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6884,7 +6881,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "108", last = true)
+            IosRow("构建号", "109", last = true)
         }
 
         IosSection(

@@ -51,7 +51,6 @@ class GlassBackdropState {
 
     /** 背景参数或尺寸变了：下一帧要重录 */
     var needsRecord: Boolean = true
-    var lastBlurDp: Float = -1f
 
     // 下面三项是「读」的状态：滑杆一动要让玻璃立刻重画，所以必须是 State。
     // 上面的 layer/origin/needsRecord 只在 draw 里写，用普通字段，免得反过来触发重绘。
@@ -76,38 +75,12 @@ fun Modifier.glassBackdropLayer(state: GlassBackdropState): Modifier = this.draw
         drawContent()
         return@drawWithContent
     }
-    val blurDp = state.sample.blurDp
-    if (state.needsRecord || state.lastBlurDp != blurDp) {
-        gl.renderEffect = if (glassRenderEffectSupported && blurDp > 0f) {
-            // 两层：先糊（横向比纵向糊一点点，像透过弧面看，有轻微的折射拉伸感），再把颜色提饱和提亮一点。
-            // 只糊不调色的话，透出来的背景是灰的，看着还是"蒙了一层雾"而不是"一块玻璃"。
-            val r = blurDp.dp.toPx()
-            val blur = android.graphics.RenderEffect.createBlurEffect(
-                r * 1.12f, r * 0.86f, android.graphics.Shader.TileMode.CLAMP
-            )
-            val vivid = android.graphics.RenderEffect.createColorFilterEffect(
-                android.graphics.ColorMatrixColorFilter(
-                    android.graphics.ColorMatrix().apply {
-                        setSaturation(1.55f)
-                        postConcat(
-                            android.graphics.ColorMatrix(
-                                floatArrayOf(
-                                    1.06f, 0f, 0f, 0f, 7f,
-                                    0f, 1.06f, 0f, 0f, 7f,
-                                    0f, 0f, 1.06f, 0f, 7f,
-                                    0f, 0f, 0f, 1f, 0f
-                                )
-                            )
-                        )
-                    }
-                )
-            )
-            android.graphics.RenderEffect.createChainEffect(vivid, blur).asComposeRenderEffect()
-        } else {
-            null
-        }
+    if (state.needsRecord) {
+        // 这里不再给整张图层挂 RenderEffect。
+        // 一屏 2800px 的纹理在多数 GPU 上是分块算的，块与块的接缝就是一道横贯屏幕的灰带，
+        // 之前背景图上那些「灰色方块」就是这么来的。
+        // 柔化改在源头做：背景图先解码成小图再双线性放大，本身就是模糊的，玻璃直接取这块像素。
         gl.record { this@drawWithContent.drawContent() }
-        state.lastBlurDp = blurDp
         state.needsRecord = false
     }
     drawLayer(gl)

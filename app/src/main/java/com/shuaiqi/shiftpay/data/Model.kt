@@ -158,7 +158,7 @@ data class Settings(
     val subsidies: List<PayItem> = listOf(PayItem("rent", "房租补贴", rent, "in")),
     // 背景图与外观
     val bgImage: String = "",          // 相册选中的图（content:// 或 file://）
-    val bgBlur: Float = 14f,           // 背景模糊 dp，0 = 不模糊
+    val bgBlur: Float = 6f,           // 背景模糊 0..24（越大底图缩得越小、越糊）
     val bgDim: Float = 0.30f,          // 遮罩浓度 0—0.8
     val desat: Float = 0f,             // 主题色去色 0—1
     val cDay: Long = 0L,               // 班次色块自定义（0 = 用内置色）
@@ -346,7 +346,7 @@ data class Settings(
                     subsidies = if (ver < 10) listOf(PayItem("rent", "房租补贴", pRent, "in"))
                     else parseSubsidies(o).ifEmpty { listOf(PayItem("rent", "房租补贴", pRent, "in")) },
                     bgImage = o.optString("bgImage", ""),
-                    bgBlur = o.optDouble("bgBlur", 14.0).toFloat(),
+                    bgBlur = o.optDouble("bgBlur", 6.0).toFloat(),
                     bgDim = o.optDouble("bgDim", 0.30).toFloat(),
                     desat = o.optDouble("desat", 0.0).toFloat(),
                     cDay = o.optLong("cDay", 0L), cMid = o.optLong("cMid", 0L),

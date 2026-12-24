@@ -12,9 +12,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,7 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -166,19 +171,18 @@ private fun LiquidPanel(
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
-    val diffract = LocalGlassDiffraction.current
     val glass = LocalGlassBackdrop.current
-    val strength = glass.strength
-    val tint = glass.tint
+    val strength = glass.strength.coerceIn(0.5f, 1.5f)
+    val tint = glass.tint.coerceIn(0f, 1f)
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
         modifier = if (shadow) modifier.shadow(
             // 浅色主题下投影压得很轻：底色是纯色，影子一重就成一圈灰方框
-            elevation = (if (p.dark) elevation.toFloat() else elevation * 0.40f).dp,
+            elevation = (if (p.dark) elevation.toFloat() else elevation * 0.34f).dp,
             shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.55f else 0.045f),
-            spotColor = Color.Black.copy(alpha = if (p.dark) 0.50f else 0.06f)
+            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.55f else 0.035f),
+            spotColor = Color.Black.copy(alpha = if (p.dark) 0.50f else 0.05f)
         ) else modifier
     ) {
         Box(
@@ -190,8 +194,8 @@ private fun LiquidPanel(
                     val radiusPx = if (circle) size.minDimension / 2f
                     else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
-                    // 通透度对分层玻璃也松一档（幅度很小）：滑杆拉到最透时大卡片也别太像白瓷
-                    val airy = (1.22f - tint * 0.42f).coerceIn(0.85f, 1.10f)
+                    // 通透度对分层玻璃也松一档：滑杆拉到最透时大卡片不该还像一块白瓷
+                    val airy = (1.30f - tint * 0.56f).coerceIn(0.74f, 1.10f)
                     val topAlpha = (p.glassTop.alpha * fill * airy).coerceIn(0f, 1f)
                     val botAlpha = (p.glassBottom.alpha * fill * airy).coerceIn(0f, 1f)
                     val body = Brush.verticalGradient(
@@ -205,7 +209,7 @@ private fun LiquidPanel(
                     val topGlow = Brush.verticalGradient(
                         colors = listOf(
                             Color.White.copy(
-                                alpha = ((if (p.dark) 0.10f else 0.58f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
+                                alpha = ((if (p.dark) 0.10f else 0.52f) * (0.30f + 0.70f * fill)).coerceIn(0f, 1f)
                             ),
                             Color.Transparent
                         ),
@@ -216,29 +220,28 @@ private fun LiquidPanel(
                     val bottomShade = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.Black.copy(alpha = if (p.dark) 0.18f else 0.022f)
+                            Color.Black.copy(alpha = if (p.dark) 0.18f else 0.018f)
                         ),
                         startY = h - thick * 0.55f,
                         endY = h
                     )
-                    // 左上受光 → 右下背光，一圈斜向明暗
+                    // 左上受光 → 右下背光，一圈斜向明暗（纯白，不再混彩色）
                     val rim = Brush.linearGradient(
                         colors = listOf(
                             Color.White.copy(
-                                alpha = ((if (p.dark) 0.34f else if (diffract) 0.82f else 0.64f) * strength)
-                                    .coerceIn(0f, 1f)
+                                alpha = ((if (p.dark) 0.34f else 0.74f) * strength).coerceIn(0f, 1f)
                             ),
-                            Color.White.copy(alpha = if (p.dark) 0.07f else 0.13f),
-                            p.specular.copy(alpha = if (p.dark) 0.05f else 0.10f),
-                            Color.White.copy(alpha = if (p.dark) 0.22f else 0.44f)
+                            Color.White.copy(alpha = if (p.dark) 0.07f else 0.12f),
+                            p.specular.copy(alpha = if (p.dark) 0.05f else 0.09f),
+                            Color.White.copy(alpha = if (p.dark) 0.22f else 0.40f)
                         ),
                         start = Offset.Zero,
                         end = Offset(w, h)
                     )
                     // 上沿细亮线（折射收边），下沿冷光细线
-                    val hairTop = Color.White.copy(alpha = if (p.dark) 0.20f else 0.52f)
-                    val hairBottom = lerp(p.blob1, Color.White, 0.42f)
-                        .copy(alpha = if (p.dark) 0.12f else 0.18f)
+                    val hairTop = Color.White.copy(alpha = if (p.dark) 0.20f else 0.50f)
+                    val hairBottom = lerp(p.blob1, Color.White, 0.72f)
+                        .copy(alpha = if (p.dark) 0.10f else 0.12f)
                     val rimStroke = 0.9.dp.toPx()
                     val hairStroke = 1.1.dp.toPx()
                     val inset = hairStroke * 1.25f
@@ -265,56 +268,8 @@ private fun LiquidPanel(
                                 style = Stroke(width = rimStroke)
                             )
                         }
-                        // 3.5 衍射：沿边缘一圈彩色扫掠（青→洋红→金），玻璃把光拆开的那层彩虹
-                        if (diffract && w > 12f && h > 12f) {
-                            val a = (if (p.dark) 0.26f else 0.34f) * strength
-                            val sweep = Brush.sweepGradient(
-                                colors = listOf(
-                                    Color(0xFF6FD8FF).copy(alpha = a),
-                                    Color(0xFFFF86DC).copy(alpha = a * 0.82f),
-                                    Color.Transparent,
-                                    Color(0xFFFFD86A).copy(alpha = a * 0.70f),
-                                    Color(0xFF6FD8FF).copy(alpha = a)
-                                ),
-                                center = Offset(w / 2f, h / 2f)
-                            )
-                            val outStroke = 1.7.dp.toPx()
-                            drawRoundRect(
-                                brush = sweep,
-                                topLeft = Offset(outStroke / 2f, outStroke / 2f),
-                                size = Size(w - outStroke, h - outStroke),
-                                cornerRadius = CornerRadius(
-                                    (radiusPx - outStroke / 2f).coerceAtLeast(0f),
-                                    (radiusPx - outStroke / 2f).coerceAtLeast(0f)
-                                ),
-                                style = Stroke(width = outStroke)
-                            )
-                            // 内圈再收一档，颜色反过来，制造两层色散
-                            val inStroke = 1.0.dp.toPx()
-                            val inset2 = outStroke + inStroke * 1.4f
-                            if (w - inset2 * 2f > 4f && h - inset2 * 2f > 4f) {
-                                drawRoundRect(
-                                    brush = Brush.sweepGradient(
-                                        colors = listOf(
-                                            Color(0xFFFFC46A).copy(alpha = a * 0.55f),
-                                            Color(0xFF7BE0FF).copy(alpha = a * 0.45f),
-                                            Color.Transparent,
-                                            Color(0xFFE58CFF).copy(alpha = a * 0.48f),
-                                            Color(0xFFFFC46A).copy(alpha = a * 0.55f)
-                                        ),
-                                        center = Offset(w / 2f, h / 2f)
-                                    ),
-                                    topLeft = Offset(inset2, inset2),
-                                    size = Size(w - inset2 * 2f, h - inset2 * 2f),
-                                    cornerRadius = CornerRadius(
-                                        (radiusPx - inset2).coerceAtLeast(0f),
-                                        (radiusPx - inset2).coerceAtLeast(0f)
-                                    ),
-                                    style = Stroke(width = inStroke)
-                                )
-                            }
-                        }
                         // 4 折射收边：上沿亮线 + 下沿冷线（只在中间一段，不顶到圆角）
+                        // 大卡片这里不画任何彩虹/色散：面积一大，彩色边反而像一圈描边，很脏
                         if (refraction && w > 8f && h > 8f) {
                             val sidePad = (radiusPx * 0.85f).coerceAtMost(w * 0.28f)
                             val lineW = w - sidePad * 2f
@@ -329,36 +284,6 @@ private fun LiquidPanel(
                                     size = Size(lineW, hairStroke),
                                     cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
                                 )
-                                // 色散：同一道光被拆成青（偏上）与洋红（偏下）两条
-                                if (diffract) {
-                                    val d = 0.9.dp.toPx()
-                                    drawRoundRect(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color(0xFF6FD8FF).copy(alpha = if (p.dark) 0.20f else 0.28f),
-                                                Color.Transparent
-                                            ),
-                                            startY = inset - d,
-                                            endY = inset - d + hairStroke * 1.8f
-                                        ),
-                                        topLeft = Offset(sidePad, inset - d),
-                                        size = Size(lineW, hairStroke),
-                                        cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
-                                    )
-                                    drawRoundRect(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                Color(0xFFFF86DC).copy(alpha = if (p.dark) 0.16f else 0.22f)
-                                            ),
-                                            startY = inset + d,
-                                            endY = inset + d + hairStroke * 1.8f
-                                        ),
-                                        topLeft = Offset(sidePad, inset + d),
-                                        size = Size(lineW, hairStroke),
-                                        cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
-                                    )
-                                }
                                 drawRoundRect(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
@@ -373,31 +298,6 @@ private fun LiquidPanel(
                                     cornerRadius = CornerRadius(hairStroke / 2f, hairStroke / 2f)
                                 )
                             }
-                            // 角落两点极淡色散（比原来 40dp 的大光斑轻得多）
-                            val blob = radiusPx * 1.5f + 24.dp.toPx()
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        p.blob1.copy(alpha = if (p.dark) 0.16f else 0.20f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(0f, 0f),
-                                    radius = blob * 1.6f
-                                ),
-                                size = Size(blob, blob)
-                            )
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        p.blob2.copy(alpha = if (p.dark) 0.13f else 0.14f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(w, h),
-                                    radius = blob * 1.4f
-                                ),
-                                topLeft = Offset(w - blob, h - blob),
-                                size = Size(blob, blob)
-                            )
                         }
                     }
                 }
@@ -426,11 +326,13 @@ private fun LumiGlassPanel(
 ) {
     val p = LocalPalette.current
     val backdrop = LocalGlassBackdrop.current
+    val diffract = LocalGlassDiffraction.current
     val tint = backdrop.tint.coerceIn(0f, 1f)
+    val boost = backdrop.strength.coerceIn(0.5f, 1.5f)
     var posInWindow by remember { mutableStateOf(Offset.Zero) }
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
-    // Lumi 的表面染色：越透白越少，玻璃靠透出来的背景撑
-    val veil = ((if (p.dark) 0.34f - tint * 0.24f else 0.32f - tint * 0.28f) * fill).coerceIn(0f, 0.55f)
+    // 表面染色：通透度拉到最高时几乎不留白——玻璃就靠后面的东西撑起来，这是最直接的强弱旋钮
+    val veil = ((if (p.dark) 0.42f - tint * 0.34f else 0.40f - tint * 0.38f) * fill).coerceIn(0f, 0.55f)
     val surface = if (p.dark) Color(0xFF101012).copy(alpha = veil) else Color.White.copy(alpha = veil)
 
     Box(
@@ -439,7 +341,7 @@ private fun LumiGlassPanel(
             elevation = (elevation * 1.7f).coerceIn(10f, 24f).dp,
             shape = shape,
             ambientColor = Color.Black.copy(alpha = if (p.dark) 0.20f else 0.03f),
-            spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.09f)
+            spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.08f)
         ) else modifier
     ) {
         Box(
@@ -465,12 +367,59 @@ private fun LumiGlassPanel(
                     )
                     val topHl = 6.dp.toPx()
                     val innerA = if (p.dark) 0.07f else 0.045f
+                    // 边沿折射环：外圈几 dp 用更大的放大率再采一次背景，做出「玻璃有厚度」的位移
+                    val ring = (2.2f + 1.9f * boost).dp.toPx().coerceAtMost(minOf(w, h) * 0.24f)
+                    val outerPath = Path().apply {
+                        addRoundRect(RoundRect(Rect(0f, 0f, w, h), corner))
+                    }
+                    val innerPath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                Rect(ring, ring, w - ring, h - ring),
+                                CornerRadius(
+                                    (rPx - ring).coerceAtLeast(0.5f),
+                                    (rPx - ring).coerceAtLeast(0.5f)
+                                )
+                            )
+                        )
+                    }
+                    // 环上的彩边：只在左上到右下这条对角上过一点青和洋红，不绕整圈
+                    val fringe = Brush.linearGradient(
+                        listOf(
+                            Color(0xFF8FE0FF).copy(alpha = (if (p.dark) 0.18f else 0.24f) * boost),
+                            Color.Transparent,
+                            Color.Transparent,
+                            Color(0xFFFF9BE0).copy(alpha = (if (p.dark) 0.12f else 0.16f) * boost)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h)
+                    )
                     onDrawBehind {
-                        // 采样：放大一点，边缘有透镜感
-                        drawGlassSample(backdrop, posInWindow, zoom = 1.06f)
-                        // 表面染色（很淡）
+                        // 1 整块采样：放大一点点，边沿能看到「更外圈」的背景
+                        drawGlassSample(backdrop, posInWindow, zoom = 1.05f + 0.04f * boost)
+                        // 2 边沿再过一次更大的放大率：折射位移，玻璃的厚度感就在这一圈
+                        if (w > ring * 2.6f && h > ring * 2.6f && ring > 0.5f) {
+                            clipPath(outerPath) {
+                                clipPath(innerPath, ClipOp.Difference) {
+                                    drawGlassSample(backdrop, posInWindow, zoom = 1.10f + 0.22f * boost)
+                                }
+                            }
+                            if (diffract) {
+                                drawRoundRect(
+                                    brush = fringe,
+                                    topLeft = Offset(edge / 2f, edge / 2f),
+                                    size = Size(w - edge, h - edge),
+                                    cornerRadius = CornerRadius(
+                                        (rPx - edge / 2f).coerceAtLeast(0f),
+                                        (rPx - edge / 2f).coerceAtLeast(0f)
+                                    ),
+                                    style = Stroke(width = ring)
+                                )
+                            }
+                        }
+                        // 3 表面染色（很淡）
                         drawRoundRect(color = surface, cornerRadius = corner)
-                        // 上沿一层很薄的厚度光
+                        // 4 上沿一层很薄的厚度光
                         drawRect(
                             brush = Brush.verticalGradient(
                                 listOf(
@@ -482,7 +431,7 @@ private fun LumiGlassPanel(
                             ),
                             size = Size(w, topHl)
                         )
-                        // 底部内阴影（Lumi innerShadow 4dp / 0.04）
+                        // 5 底部内阴影（Lumi innerShadow 4dp / 0.04）
                         val shade = 5.dp.toPx()
                         drawRect(
                             brush = Brush.verticalGradient(
@@ -493,7 +442,7 @@ private fun LumiGlassPanel(
                             topLeft = Offset(0f, h - shade),
                             size = Size(w, shade)
                         )
-                        // 1px 轮廓
+                        // 6 1px 轮廓
                         if (w > 2f && h > 2f) {
                             drawRoundRect(
                                 brush = outline,
