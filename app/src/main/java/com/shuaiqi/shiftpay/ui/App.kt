@@ -174,7 +174,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.87"
+private const val APP_VERSION = "2.88"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -488,7 +488,8 @@ private fun AppBody(
                 if (monthRecCache.containsKey(k)) continue
                 val act = store.isActive(ym.year, ym.monthValue)
                 val m = store.loadMonth(ym.year, ym.monthValue)
-                monthRecCache[k] = Engine.ensureMonth(ym, settings, m, act).toMap()
+                monthRecCache[k] = if (!act || store.isPatternMonth(ym.year, ym.monthValue))
+                    Engine.ensureMonth(ym, settings, m, act).toMap() else m.toMap()
             }
         }
     }
@@ -530,7 +531,9 @@ private fun AppBody(
             if (isAct) {
                 val m = store.loadMonth(pageYm.year, pageYm.monthValue)
                 val before = m.size
-                val filled = Engine.ensureMonth(pageYm, settings, m, true)
+                // 手点一天改出来的月份不按模板补：只有导入 / 自动全勤 / 重排过的月份才铺满
+                val patternMonth = store.isPatternMonth(pageYm.year, pageYm.monthValue)
+                val filled = if (patternMonth) Engine.ensureMonth(pageYm, settings, m, true) else m
                 // 没补出新日期就不要写一遍盘（以前每翻到已启用月份都白写一次 sp）
                 if (filled.size != before) store.saveMonth(pageYm.year, pageYm.monthValue, filled)
                 val r = filled.toMap()
@@ -631,9 +634,10 @@ private fun AppBody(
                 val s2 = settings
                 for (m in 1..12) {
                     val ym = YearMonth.of(y, m)
-                    monthRecCache["$ym|$recSig"] = Engine.ensureMonth(
-                        ym, s2, store.loadMonth(y, m), store.isActive(y, m)
-                    ).toMap()
+                    val a2 = store.isActive(y, m)
+                    val mm = store.loadMonth(y, m)
+                    monthRecCache["$ym|$recSig"] =
+                        (if (!a2 || store.isPatternMonth(y, m)) Engine.ensureMonth(ym, s2, mm, a2) else mm).toMap()
                 }
             }
             earlyLoaded = earlyLoaded + y
@@ -660,9 +664,10 @@ private fun AppBody(
                 val s2 = settings
                 for (m in 1..12) {
                     val ym = YearMonth.of(y, m)
-                    monthRecCache["$ym|$recSig"] = Engine.ensureMonth(
-                        ym, s2, store.loadMonth(y, m), store.isActive(y, m)
-                    ).toMap()
+                    val a2 = store.isActive(y, m)
+                    val mm = store.loadMonth(y, m)
+                    monthRecCache["$ym|$recSig"] =
+                        (if (!a2 || store.isPatternMonth(y, m)) Engine.ensureMonth(ym, s2, mm, a2) else mm).toMap()
                 }
             }
             store.addRenderYear(y)
@@ -707,6 +712,7 @@ private fun AppBody(
             merged.putAll(pm.records)
             store.saveMonthOf(res.year, res.month, pm.name, merged)
             store.setActiveOf(res.year, res.month, pm.name, true)
+            store.setPatternMonthOf(res.year, res.month, pm.name, true)
         }
         people = store.allPeople()
         warnings = res.people.flatMap { it.warnings }.distinct()
@@ -749,6 +755,8 @@ private fun AppBody(
             Engine.ensureMonth(ym, settings, mutableMapOf(), true)
         }
         store.setActive(ym.year, ym.monthValue, true)
+        // 整月是按模板铺出来的：之后在日历上补改单天，也不会被判成「手点的月份」
+        store.setPatternMonth(ym.year, ym.monthValue, true)
         store.saveMonth(ym.year, ym.monthValue, map)
         com.shuaiqi.shiftpay.core.Dbg.log(
             "FULL", "${ym.year}-${ym.monthValue} 自动全勤 ${mode.label} ${map.size} 天"
@@ -975,6 +983,7 @@ private fun AppBody(
                                         pageYm.year, pageYm.monthValue,
                                         Engine.ensureMonth(pageYm, settings, mutableMapOf(), true)
                                     )
+                                    store.setPatternMonth(pageYm.year, pageYm.monthValue, true)
                                     reloadKey++
                                     snack = "已按模板重排本月"
                                 }
@@ -1175,6 +1184,7 @@ private fun AppBody(
                                     pageYm.year, pageYm.monthValue,
                                     Engine.ensureMonth(pageYm, settings, mutableMapOf(), true)
                                 )
+                                store.setPatternMonth(pageYm.year, pageYm.monthValue, true)
                                 reloadKey++
                                 snack = "已重排本月班次"
                             }
@@ -2770,14 +2780,23 @@ private fun MonthPage(
     bare: Boolean = false
 ) {
     val act = store.isActive(ym.year, ym.monthValue)
+    // 这个月要不要按模板把空着的日子补出来：
+    //   · 还没激活 —— 要。那是「下周、下个月该上什么班」的预览，日历不能空着；
+    //   · 已激活，而且是导入 / 自动全勤 / 按模板重排出来的 —— 要；
+    //   · 已激活，但只是手点了某一天改的 —— 不要。其余的格子就该空着，别替用户铺满。
+    val fill = !act || store.isPatternMonth(ym.year, ym.monthValue)
     val fresh = isCurrent && recordsYm == ym && currentRecords.isNotEmpty()
     val cacheKey = "$ym|$recSig"
     val cached = recCache?.get(cacheKey)
     // 缓存没命中时不再在组合里同步排整月（首次进冷月 100ms 上下，正好卡在手停那一帧）。
     // 先在后台算，算完写回缓存并触发一次重组；开始这一两帧只画日期，不画色块。
-    var computed by remember(cacheKey, act) { mutableStateOf<Map<LocalDate, DayRecord>?>(null) }
-    LaunchedEffect(cacheKey, act, bare, fresh, cached) {
-        if (bare || fresh || cached != null || computed != null) return@LaunchedEffect
+    var computed by remember(cacheKey, act, fill) { mutableStateOf<Map<LocalDate, DayRecord>?>(null) }
+    // 不补的月份直接读盘：一个月最多 31 条，同步解析也就零点几毫秒
+    val plain = remember(cacheKey, fill) {
+        if (!fill && act) store.loadMonth(ym.year, ym.monthValue).toMap() else null
+    }
+    LaunchedEffect(cacheKey, act, fill, bare, fresh, cached) {
+        if (bare || !fill || fresh || cached != null || computed != null) return@LaunchedEffect
         val m = withContext(Dispatchers.Default) {
             Engine.ensureMonth(ym, settings, store.loadMonth(ym.year, ym.monthValue), act).toMap()
         }
@@ -2789,10 +2808,11 @@ private fun MonthPage(
         fresh -> currentRecords
         cached != null -> cached
         computed != null -> computed!!
+        plain != null -> plain
         else -> emptyMap()
     }
     // 正在后台补排的月份：这一两帧按「裸日期」画，不能先铺一层空色块（看着像「这天没排班」）
-    val filling = act && !bare && !fresh && cached == null && computed == null
+    val filling = act && fill && !bare && !fresh && cached == null && computed == null
     // 页面只放日历本身：金额、说明都在结算页，节假日挪到首页第 4 行
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(6.dp))
@@ -3851,10 +3871,7 @@ private fun MeTab(
             )
         }
 
-        IosSection(
-            header = "数据",
-            footer = "导入的表格会按人存在应用里；清除只删班次、工时和收支，薪资架构、班次、外观都保留。"
-        ) {
+        IosSection(header = "数据") {
             IosRow(
                 "清除月份数据",
                 value = "按月 / 按年 / 全部",
@@ -3867,7 +3884,7 @@ private fun MeTab(
             )
         }
 
-        IosSection(header = "外观", footer = "主题色有九种，深色模式单独配了一套夜间玻璃。") {
+        IosSection(header = "外观") {
             IosRow(
                 "保存音效",
                 value = if (!settings.sfxOn) "已关" else if (settings.sfxPath.isBlank()) "金币" else "自定义",
@@ -3889,13 +3906,10 @@ private fun MeTab(
             )
         }
 
-        IosSection(
-            header = "节假日",
-            footer = "哪年哪天放假、哪几天 3 倍，都可以在这里查和改；2027 起只有 13 天法定日。"
-        ) {
+        IosSection(header = "节假日") {
             IosRow(
                 "年假期",
-                value = "2000—2099",
+                value = "${com.shuaiqi.shiftpay.data.CalendarRange.earlyFirst}—${com.shuaiqi.shiftpay.data.CalendarRange.yearLast}",
                 chevron = true,
                 last = true,
                 leading = { IosIconBadge(Icons.Outlined.Event, Red) },
@@ -3905,10 +3919,7 @@ private fun MeTab(
             )
         }
 
-        IosSection(
-            header = "实验室",
-            footer = "新交互先在这里试点，出问题可以单独关掉，不影响记账本身。"
-        ) {
+        IosSection(header = "实验室") {
             IosRow(
                 "实验室",
                 value = if (settings.labPredictiveBack && settings.labOneShot) "全开" else "部分关闭",
@@ -4115,7 +4126,7 @@ private fun ClearDataSheet(
     IosSheet(onDismiss) {
         Text("清除月份数据", color = TextMain, style = IosType.title2)
         Spacer(Modifier.height(6.dp))
-        Text("只删班次、工时、加班和收支，薪资架构和外观不动", color = TextDim, style = IosType.footnote)
+        Text("只删班次、工时、加班和收支；薪资架构、班次、外观都保留。导入的表格也是按人存在这台手机上的。", color = TextDim, style = IosType.footnote)
         Spacer(Modifier.height(16.dp))
 
         Row(
@@ -4195,8 +4206,13 @@ private fun ClearDataSheet(
 // ---------------- 二级页 ----------------
 
 @Composable
-private fun SubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    IosPage(title = title, onBack = onBack, bottomSpace = 40.dp, content = content)
+private fun SubPage(
+    title: String,
+    onBack: () -> Unit,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    IosPage(title = title, subtitle = subtitle, onBack = onBack, bottomSpace = 40.dp, content = content)
 }
 
 // ---------------- 年度统计在 YearStats.kt ----------------
@@ -5545,7 +5561,10 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             }
         }
     }
-    SubPage("主题设置", onBack) {
+    SubPage(
+        "主题设置", onBack,
+        subtitle = "主题色有九种，深色模式单独配了一套夜间玻璃。"
+    ) {
         val look = lookOf(settings.look)
         IosSection(
             header = "外观",
@@ -6369,7 +6388,10 @@ private fun SfxTrimPage(path: String, onCancel: () -> Unit, onSaved: (Long) -> U
 
 @Composable
 private fun SubLab(settings: Settings, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
-    SubPage("实验室", onBack) {
+    SubPage(
+        "实验室", onBack,
+        subtitle = "新交互先在这里试点，出问题可以单独关掉，不影响记账本身。"
+    ) {
         IosSection(
             header = "实验功能",
             footer = "这几个开关只影响交互和日志，不影响任何算钱逻辑；哪个用着别扭就单独关掉，其余照旧。"
@@ -6546,7 +6568,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "98", last = true)
+            IosRow("构建号", "99", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6663,7 +6685,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "98", last = true)
+            IosRow("构建号", "99", last = true)
         }
 
         IosSection(
@@ -7608,7 +7630,10 @@ private fun SubHolidayYears(onBack: () -> Unit, onChanged: () -> Unit) {
         toast(msg)
     }
 
-    SubPage("年假期", onBack) {
+    SubPage(
+        "年假期", onBack,
+        subtitle = "${HolidaySync.FIRST_YEAR}—${HolidaySync.LAST_YEAR} · 月历能翻到的年份都能在这里查和改"
+    ) {
         IosSection(
             header = "看哪一年",
             footer = if (year > HolidaySync.OFFICIAL_LAST)

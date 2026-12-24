@@ -160,8 +160,13 @@ object HolidaySync {
     /** 国务院已经发过放假通知的最后一年，之后的年份只有法定日、没有调休 */
     const val OFFICIAL_LAST = 2026
 
-    const val FIRST_YEAR = 2000
-    const val LAST_YEAR = 2099
+    /**
+     * 能查 / 能改的年份范围，跟日历能翻到的范围一模一样（CalendarRange）：
+     * 下界是月历最早那一格，上界是时间窗最后一年。
+     * 以前这里是写死的 2000—2099：比 2000 早的翻得到却改不了，2099 那种翻不到的年份又白列着。
+     */
+    val FIRST_YEAR: Int get() = CalendarRange.earlyFirst
+    val LAST_YEAR: Int get() = CalendarRange.yearLast
 
     /** 一天假：日期 + 名字 + 是否放假 + 是否 3 倍（法定） */
     data class Day(val date: String, val name: String, val off: Boolean, val legal: Boolean)

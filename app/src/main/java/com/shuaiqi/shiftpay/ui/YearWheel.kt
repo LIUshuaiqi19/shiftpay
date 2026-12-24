@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shuaiqi.shiftpay.core.Tick
-import kotlinx.coroutines.delay
 import java.time.YearMonth
 import kotlin.math.abs
 
@@ -39,7 +38,7 @@ import kotlin.math.abs
  *
  * 设计取舍：
  *  - **不去掉左右箭头**（用户明确要求）。箭头还是一格一格地翻，轮盘是「翻十几年」的快路；
- *  - 手指停下 260ms 才算落定：滑动中一路识别年份会一路跳月份页，页面上像在抽；
+ *  - 停下**不自动跳**：轮盘只负责选年份，跳不跳由用户点月份决定；
  *  - 阻尼：fling 速度乘 0.42 再交给 snap，划一下走三四格就停。
  *    不乘的话一次快划能从 2026 飞到 2046，那跟「随机跳」没区别；
  *  - 咔哒声跟着「中间那一格变了没有」响：手划得快，格子过得快，声就自然变密；
@@ -71,29 +70,22 @@ fun YearWheelSheet(
     // 轮盘中间那一格 = 当前高亮的年份
     var hiYear by remember { mutableIntStateOf(years[startIndex]) }
     var dragging by remember { mutableStateOf(false) }
-    var settled by remember { mutableStateOf(false) }
 
-    // 咔哒：高亮年份一变就响一下，声音随速度叠加
+    // 咔哒：中间那一格换一年就响一下，手快声音自然变密
     LaunchedEffect(hiYear) {
-        if (settled && tick) Tick.play(ctx)
+        if (tick) Tick.play(ctx)
     }
 
-    // 落定：手停 260ms 之后才算数，滑动中不认
+    // 只更新高亮年份，**不自动跳转**。
+    // 以前是手停 260ms 就自己跳到 hiYear 并把面板关掉，用户还没看清是哪一年就被带走了；
+    // 现在停下就停在原地，等下面点一个月份才真的翻过去。
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
             .collect { (run, idx) ->
                 dragging = run
                 val y = years.getOrNull(idx) ?: return@collect
                 if (y != hiYear) hiYear = y
-                if (run) settled = true
             }
-    }
-    // 只有「真滑过」才落定：否则一打开弹窗，260ms 后就被这一条自己跳走并关掉了
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress && settled) {
-            delay(260)
-            if (!listState.isScrollInProgress && settled) onPick(hiYear, current.monthValue)
-        }
     }
 
     val p = LocalPalette.current
@@ -183,14 +175,14 @@ fun YearWheelSheet(
 
         Spacer(Modifier.height(6.dp))
         Text(
-            "左右滑选年份，停手就跳过去 · 点箭头一格一格翻",
-            color = TextDim, style = IosType.caption2,
+            "已选 $hiYear 年 · 左右滑换年，点下面的月份才跳过去",
+            color = if (dragging) p.blue else TextDim,
+            style = IosType.caption2,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(12.dp))
 
-        // 月份：轮盘只换年，落点还是「同一个月」。这里给一排月份，
-        // 想连月一起换就点一下——原来的「跳到」面板里那 12 个格子没丢，只是缩成一行
+        // 月份：点哪个月就带着上面选中的年份一起跳过去，这是唯一会关掉面板的动作
         val monthsScroll = rememberScrollState()
         Row(
             modifier = Modifier

@@ -2,8 +2,9 @@ package com.shuaiqi.shiftpay.core
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.SoundPool
-import java.io.File
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -12,51 +13,73 @@ import kotlin.random.Random
 /**
  * 年份轮盘滑过一年时那一下「咔哒」。
  *
- * 像行李箱密码锁：不是音乐，是一次极短的撞击声，连着响就成了「咔咔咔」。
- * 素材不去网上找——网上的 click 音要么太长（听着像敲桌子）、要么带混响，
- * 而且链接随时会挂。这里直接合成一段 12ms 的波形写进 cache 交给 SoundPool：
- *  - 一小段带通噪声当「塑料件碰塑料件」的摩擦感；
- *  - 一个 2.6kHz 的极短正弦当「咔」的那一下脆的；
- *  - 两条指数衰减，尾巴在 4ms 内收干净，所以一秒能连着响十几次也不糊。
+ * 两件事按实机反馈改过：
+ *  1. **走媒体音量**（USAGE_MEDIA）。以前用 USAGE_ASSISTANCE_SONIFICATION，那是「系统音效」通道，
+ *     很多手机把它关了（或者根本没开过触摸音效），App 里声音设置开到最大也一声不响；
+ *  2. **不用 SoundPool + 临时文件**。SoundPool 的 load 是异步的，12ms 的短音很容易在第一下、
+ *     甚至前几下都还没装好就 play 了；这里改成 AudioTrack 静态缓冲，一次写进内存，之后每次只把
+ *     播放头拨回 0 再 play，没有文件、没有异步、没有「第一次没声」。
  *
- * 同时拨很多次时用 maxStreams=6：密到一定程度时后一声会盖掉前一声，
- * 这也正好是密码锁那种「快要连成一片嗡嗡声」的感觉。
+ * 波形还是自己合成——网上的 click 音要么太长（像敲桌子）要么带混响，链接还会挂。
+ * 12ms：一小段噪声当塑料件相碰的摩擦、2.6kHz 极短正弦当「咔」的脆声、760Hz 闷响垫底，
+ * 都在 4ms 内衰干净，所以一秒能连响十几次也不糊。拨得太密时后一声盖前一声，
+ * 正是密码锁那种快要连成一片的感觉。
  */
 object Tick {
 
     private const val SR = 44100
 
     @Volatile
-    private var soundId = 0
+    private var track: AudioTrack? = null
 
-    private val pool: SoundPool by lazy {
-        SoundPool.Builder()
-            .setMaxStreams(6)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
-            .build()
-    }
+    private val lock = Any()
 
-    /** 提前把音效装进 SoundPool：第一次 load 是异步的，等真滑的时候再装就漏掉头几下 */
-    fun warm(ctx: Context) {
-        if (soundId > 0) return
-        synchronized(this) {
-            if (soundId > 0) return
-            val f = File(ctx.cacheDir, "wheel_tick.wav")
-            if (!f.exists() || f.length() < 100) runCatching { f.writeBytes(build()) }
-            if (f.exists()) soundId = runCatching { pool.load(f.absolutePath, 1) }.getOrDefault(0)
+    /** 把波形装进一个静态 AudioTrack；失败（极少数机型不给这么小的 buffer）就静默放弃 */
+    private fun ensure(): AudioTrack? {
+        track?.let { return it }
+        synchronized(lock) {
+            track?.let { return it }
+            val pcm = build()
+            val t = runCatching {
+                AudioTrack(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SR)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                    pcm.size * 2,
+                    AudioTrack.MODE_STATIC,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE
+                ).also { it.write(pcm, 0, pcm.size) }
+            }.getOrNull()
+            track = t
+            return t
         }
     }
 
+    /** 进轮盘前先把它装好，别等第一下滑出去才建 */
+    fun warm(ctx: Context) {
+        ensure()
+    }
+
     /** 响一下。volume 留给「滑得越快越轻」用 */
-    fun play(ctx: Context, volume: Float = 0.85f) {
-        warm(ctx)
-        val id = soundId
-        if (id > 0) runCatching { pool.play(id, volume, volume, 1, 0, 1f) }
+    fun play(ctx: Context, volume: Float = 0.9f) {
+        val t = ensure() ?: return
+        runCatching {
+            when (t.playState) {
+                AudioTrack.PLAYSTATE_PLAYING, AudioTrack.PLAYSTATE_PAUSED -> {
+                    t.stop()
+                    t.reloadStaticData()
+                }
+                else -> runCatching { t.reloadStaticData() }
+            }
+            t.setVolume(volume)
+            t.play()
+        }
     }
 
     /** 12ms、44.1kHz、单声道、16bit 的极小 WAV */

@@ -544,6 +544,33 @@ class Store(ctx: Context) {
     fun isActiveOf(year: Int, month: Int, person: String): Boolean =
         sp.getBoolean("a_" + mk(year, month, person), false)
 
+    /**
+     * 这个月是不是「按模板铺出来的月份」：导入考勤、自动全勤、按模板重排，都会置 true。
+     *
+     * 为什么单独记一笔：以前手点某一天改班次，保存时只会把这个月「启用」，
+     * 而日历和结算看到「已启用」就顺手用循环把整月没排的日子补满、还写进盘里，
+     * 于是用户只想改一天，结果整月都被渲染成了当前模式的轮班。
+     *
+     * 老数据没有这个标记：按记录密度猜一次再落盘 —— 被导入或铺过的月份一般 20 天以上，
+     * 只点过一两天的月份只有一两条。
+     */
+    fun isPatternMonth(year: Int, month: Int): Boolean = isPatternMonthOf(year, month, curPerson)
+
+    fun isPatternMonthOf(year: Int, month: Int, person: String): Boolean {
+        val k = "p_" + mk(year, month, person)
+        if (sp.contains(k)) return sp.getBoolean(k, false)
+        val dense = loadMonthOf(year, month, person).size >= 20
+        sp.edit().putBoolean(k, dense).apply()
+        return dense
+    }
+
+    fun setPatternMonth(year: Int, month: Int, value: Boolean) =
+        setPatternMonthOf(year, month, curPerson, value)
+
+    fun setPatternMonthOf(year: Int, month: Int, person: String, value: Boolean) {
+        sp.edit().putBoolean("p_" + mk(year, month, person), value).apply()
+    }
+
     fun setActiveOf(year: Int, month: Int, person: String, value: Boolean) {
         sp.edit().putBoolean("a_" + mk(year, month, person), value).apply()
     }
