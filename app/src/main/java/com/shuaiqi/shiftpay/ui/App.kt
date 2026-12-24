@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.20"
+private const val APP_VERSION = "3.21"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2141,9 +2141,16 @@ private fun CalendarTab(
         }
     }
 
+    // 两条通道，各走各的时长和曲线：
+    // 「手势」= 捏合 / 边缘拖回，手指还按在屏幕上，收尾必须极短，否则抬手指时画面还在磨；
+    // 「点击」= 点「年」、点年视图里那一格，是主动动作，可以用长一点的那套，
+    // 内容换位和 Q 弹都得让人看清楚。
+    var elegantNext by remember { mutableStateOf(true) }
+
     fun gotoMonth(target: YearMonth) {
         // 目标可能在这一屏的月份范围外（年视图能翻到任意年），就贴到最近的一头
         val i = months.indexOf(target).let { if (it < 0) { if (target < months.first()) 0 else months.lastIndex } else it }
+        elegantNext = true
         onYearView(false)
         jumpToIndex(i)
     }
@@ -2211,10 +2218,11 @@ private fun CalendarTab(
         if (!hotInit) { hotInit = true; return@LaunchedEffect }
         if (yearView) {
             monthHot = false; yearHot = false
-            delay(200); yearHot = true
+            // 快通道 200ms 走完，再等 200 才放开点击就是「点不动」
+            delay(if (elegantNext) 200L else 90L); yearHot = true
         } else {
             yearHot = false; monthHot = false
-            delay(430); monthHot = true
+            delay(if (elegantNext) 430L else 230L); monthHot = true
         }
     }
     var yearBuilt by remember { mutableStateOf(yearView) }
@@ -2240,8 +2248,13 @@ private fun CalendarTab(
                     // 曲线的四个控制点 x 必须递增：0 → 0.18 → 0.32 → 1。
                     // 上一版是 0.28 → 0.06，x 轴回折了，采样出来前段一顿一顿、末段又几乎不动，
                     // 眼睛读到的就是「线性 + 撞停」。这条是真·先快后慢，长尾收得软
-                    easing = if (oneShot) CubicBezierEasing(0.18f, 0.89f, 0.32f, 1f)
-                    else CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
+                    easing = when {
+                        !oneShot -> CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
+                        // 快通道：起步更冲、尾巴更短，200ms 里也要看得出减速，不能是匀速滑过去
+                        !elegantNext -> CubicBezierEasing(0.12f, 0.96f, 0.22f, 1f)
+                        // 优雅通道：同一形状但尾巴更长，内容换位和 Q 弹才有时间被看清
+                        else -> CubicBezierEasing(0.18f, 0.89f, 0.32f, 1f)
+                    }
                 )
             ) { v, _ -> zoomProg = v }
             // 退场动画真的走完才拆：以前是调用的当下就拆，年历墙一帧内硬切消失，
@@ -2256,8 +2269,15 @@ private fun CalendarTab(
             "ZOOM", "yearView=$yearView oneShot=$oneShot from=%.2f monthHot=$monthHot yearHot=$yearHot menu=$menuOpen"
                 .format(zoomProg)
         )
-        if (yearView && oneShot) withFrameNanos { }
-        zoomTo(if (yearView) 1f else 0f, if (oneShot) 480 else 190)
+        // 进场前先让墙排一次版（只对优雅通道有意义：200ms 的通道等不起这一帧）
+        if (yearView && oneShot && elegantNext) withFrameNanos { }
+        val dur = when {
+            !oneShot -> 190
+            elegantNext -> 480
+            else -> 200
+        }
+        Dbg.log("ZOOM", "dur=$dur elegant=$elegantNext")
+        zoomTo(if (yearView) 1f else 0f, dur)
     }
     // 预测返回松手 / 取消时 backPull 会归零。若这一下真的退回了月历，就直接落位：
     // 否则年视图会先弹回 1 再动画回 0，看着像闪一下。
@@ -2295,10 +2315,11 @@ private fun CalendarTab(
                             if (!pinchCommitted) {
                                 val go = zoomProg > 0.5f
                                 if (go) yearBuilt = true
+                                elegantNext = false
                                 if (go != yearView) {
                                     Dbg.log("GEST", "pinch end -> ${if (go) "year" else "month"}")
                                     onYearView(go)
-                                } else zoomTo(if (go) 1f else 0f, 320)
+                                } else zoomTo(if (go) 1f else 0f, 200)
                             }
                             pinchCommitted = false
                         } else if (!pinchCommitted) {
@@ -2325,8 +2346,9 @@ private fun CalendarTab(
                                 // 以前是等 420ms 动画结束再从回调翻：那段时间年历墙已经在屏幕上了，
                                 // 但「当前视图」还是月历，手指往下一落就按月历处理，于是点不动、点不出来；
                                 // 而且这条回调还会被别的动画取消掉，直接卡在半路
+                                elegantNext = false
                                 if (goYear != yvNow) onYearView(goYear)
-                                else zoomTo(if (goYear) 1f else 0f, 320)
+                                else zoomTo(if (goYear) 1f else 0f, 200)
                             }
                         }
                     } else if (r >= 0f) {
@@ -2475,7 +2497,7 @@ private fun CalendarTab(
             modifier = Modifier
                 .fillMaxSize()
                 .edgeSwipeBack(
-                    onBack = { onYearView(false) },
+                    onBack = { elegantNext = false; onYearView(false) },
                     // 跟手：手指往右拖，月历就一点点放大回来；松手拉过三成才真回去
                     onPull = { p ->
                         if (p < 0f) {
@@ -2485,10 +2507,12 @@ private fun CalendarTab(
                             dragPull = 0f
                             if (v > 0.32f) {
                                 Dbg.log("GEST", "edge back commit v=%.2f".format(v))
+                                elegantNext = false
                                 onYearView(false)
                             } else {
                                 Dbg.log("GEST", "edge back cancel v=%.2f".format(v))
-                                zoomTo(1f, 320)
+                                elegantNext = false
+                                zoomTo(1f, 200)
                             }
                         } else {
                             zoomJob[0]?.cancel()
@@ -2614,7 +2638,7 @@ private fun CalendarTab(
                 .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 2.2f).coerceIn(0f, 1f) }
         ) {
         MonthActions(
-            onYear = { shownYear = ymNow.year; onYearView(true) },
+            onYear = { shownYear = ymNow.year; elegantNext = true; onYearView(true) },
             onToday = {
                 val t = YearMonth.now()
                 val i = months.indexOf(t)
@@ -7497,7 +7521,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "131", last = true)
+            IosRow("构建号", "132", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7751,7 +7775,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "131", last = true)
+            IosRow("构建号", "132", last = true)
         }
 
         IosSection(
