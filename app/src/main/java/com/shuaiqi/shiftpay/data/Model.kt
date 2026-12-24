@@ -158,8 +158,17 @@ data class Settings(
     val subsidies: List<PayItem> = listOf(PayItem("rent", "房租补贴", rent, "in")),
     // 背景图与外观
     val bgImage: String = "",          // 相册选中的图（content:// 或 file://）
-    val monthBg: String = "",          // 只铺在月历卡里的图（空 = 不铺）
-    val cardBg: String = "",           // 铺在其它卡片里的图（空 = 不铺）
+    val monthBg: String = "builtin:month",  // 只铺在月历卡里的图（空 = 不铺）；builtin:month 是内置那张
+    val cardBg: String = "builtin:card",    // 铺在其它卡片里的图（空 = 不铺）；builtin:card 是内置那张
+    val cardArtOn: Boolean = true,     // 卡片图总开关：关掉恢复主题背景，照片还留着
+    val cardVeil: Float = 0.72f,       // 纸面遮盖（可见度越低越厚，字越清楚）
+    // 每张卡的取景：中心点 0..1 + 放大倍数
+    val monthFx: Float = 0.5f,
+    val monthFy: Float = 0.5f,
+    val monthZoom: Float = 1f,
+    val cardFx: Float = 0.5f,
+    val cardFy: Float = 0.5f,
+    val cardZoom: Float = 1f,
     val bgBlur: Float = 6f,           // 背景模糊 0..24（越大底图缩得越小、越糊）
     val bgDim: Float = 0.30f,          // 遮罩浓度 0—0.8
     val desat: Float = 0f,             // 主题色去色 0—1
@@ -274,6 +283,9 @@ data class Settings(
         })
         put("bgImage", bgImage); put("bgBlur", bgBlur.toDouble())
         put("monthBg", monthBg); put("cardBg", cardBg)
+        put("cardArtOn", cardArtOn); put("cardVeil", cardVeil.toDouble())
+        put("monthFx", monthFx.toDouble()); put("monthFy", monthFy.toDouble()); put("monthZoom", monthZoom.toDouble())
+        put("cardFx", cardFx.toDouble()); put("cardFy", cardFy.toDouble()); put("cardZoom", cardZoom.toDouble())
         put("bgDim", bgDim.toDouble()); put("desat", desat.toDouble())
         put("cDay", cDay); put("cMid", cMid); put("cNight", cNight); put("cRest", cRest)
         put("pGender", pGender); put("pBirthY", pBirthY); put("pBirthM", pBirthM)
@@ -348,8 +360,16 @@ data class Settings(
                     subsidies = if (ver < 10) listOf(PayItem("rent", "房租补贴", pRent, "in"))
                     else parseSubsidies(o).ifEmpty { listOf(PayItem("rent", "房租补贴", pRent, "in")) },
                     bgImage = o.optString("bgImage", ""),
-                    monthBg = o.optString("monthBg", ""),
-                    cardBg = o.optString("cardBg", ""),
+                    monthBg = o.optString("monthBg", "builtin:month"),
+                    cardBg = o.optString("cardBg", "builtin:card"),
+                    cardArtOn = o.optBoolean("cardArtOn", true),
+                    cardVeil = o.optDouble("cardVeil", 0.72).toFloat(),
+                    monthFx = o.optDouble("monthFx", 0.5).toFloat(),
+                    monthFy = o.optDouble("monthFy", 0.5).toFloat(),
+                    monthZoom = o.optDouble("monthZoom", 1.0).toFloat(),
+                    cardFx = o.optDouble("cardFx", 0.5).toFloat(),
+                    cardFy = o.optDouble("cardFy", 0.5).toFloat(),
+                    cardZoom = o.optDouble("cardZoom", 1.0).toFloat(),
                     bgBlur = o.optDouble("bgBlur", 6.0).toFloat(),
                     bgDim = o.optDouble("bgDim", 0.30).toFloat(),
                     desat = o.optDouble("desat", 0.0).toFloat(),

@@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -186,7 +187,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.09"
+private const val APP_VERSION = "3.10"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -261,7 +262,11 @@ fun App() {
         backdrop.strength = (settings.glassStrength.coerceIn(50, 150) / 100f)
     }
     // 卡片里那张图（主题设置 → 背景 → 卡片图片）：全 App 的卡片共用一份
-    val cardImg = rememberCardBitmap(settings.cardBg, 900)
+    val cardImg = rememberCardArt(
+        path = settings.cardBg,
+        fx = settings.cardFx, fy = settings.cardFy, zoom = settings.cardZoom,
+        veil = settings.cardVeil, enabled = settings.cardArtOn
+    )
 
     // 启动查一次线上：tag 后缀决定行为（yes 强制 / read 公告 / 其它普通更新）
     var remote by remember { mutableStateOf<GhUpdate.Release?>(null) }
@@ -325,6 +330,8 @@ private fun AppBody(
 
     val router = remember { RouterState() }
     val tab = router.tab
+    // 卡片样式里点进去的那张卡：month / card
+    var artTarget by remember { mutableStateOf("card") }
 
     // 返回键 / 侧滑返回：二级页先回上一级；Android 13+ 走预测返回，手指拖的时候页面跟着退。
     // 坑：手势被取消、或被系统中途吞掉时，progress 会停在半路（比如 0.42 → 页面永久右移 46dp）。
@@ -1280,7 +1287,28 @@ private fun AppBody(
                             router.pop()
                         }
                     )
-                    Sub.THEME -> SubTheme(settings, onSettings) { router.pop(); Unit }
+                    Sub.THEME -> SubTheme(settings, onSettings, onCards = { router.push(Sub.CARDS) }) {
+                        router.pop(); Unit
+                    }
+                    Sub.CARDS -> SubCards(
+                        settings = settings,
+                        onSettings = onSettings,
+                        onOpen = { t -> artTarget = t; router.push(Sub.CARDART) },
+                        onBack = { router.pop(); Unit }
+                    )
+                    Sub.CARDART -> SubCardArt(
+                        target = artTarget,
+                        settings = settings,
+                        onSettings = onSettings,
+                        onCrop = { router.push(Sub.CROP) },
+                        onBack = { router.pop(); Unit }
+                    )
+                    Sub.CROP -> SubCrop(
+                        target = artTarget,
+                        settings = settings,
+                        onSettings = onSettings,
+                        onBack = { router.pop(); Unit }
+                    )
                     Sub.SFX -> SubSfx(settings, onSettings) { router.pop(); Unit }
                     Sub.LAB -> SubLab(settings, onSettings) { router.pop(); Unit }
                     Sub.YEARS -> SubYearRender(
@@ -1542,6 +1570,9 @@ private enum class Sub(val title: String) {
     RULES("排班规则"),
     PATTERN("工作模式"),
     THEME("主题设置"),
+    CARDS("卡片样式"),
+    CARDART("界面背景"),
+    CROP("调整显示区域"),
     SFX("保存音效"),
     YEAR("年度统筹"),
     LAB("实验室"),
@@ -3012,7 +3043,11 @@ private fun MonthPage(
     // 正在后台补排的月份：这一两帧按「裸日期」画，不能先铺一层空色块（看着像「这天没排班」）
     val filling = act && fill && !bare && !fresh && cached == null && computed == null
     // 月历卡自己的底图（主题设置 → 背景 → 月历卡图片），横滑的三页共用一份
-    val monthImg = rememberCardBitmap(settings.monthBg, 900)
+    val monthImg = rememberCardArt(
+        path = settings.monthBg,
+        fx = settings.monthFx, fy = settings.monthFy, zoom = settings.monthZoom,
+        veil = settings.cardVeil, enabled = settings.cardArtOn
+    )
     // 页面只放日历本身：金额、说明都在结算页，节假日挪到首页第 4 行
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(6.dp))
@@ -5732,6 +5767,359 @@ private fun LeaveEditSheet(
     }
 }
 
+/* ---------------- 卡片样式：第三级（选卡 → 换图/取景 → 裁剪） ---------------- */
+
+/**
+ * 卡片样式：月历卡和其它卡片各占一张图，点一行进去单独设。
+ * 缩略图用的是真卡同一套取景与纸面遮盖，所以这里看到的就是首页那张卡的样子。
+ */
+@Composable
+private fun SubCards(
+    settings: Settings,
+    onSettings: (Settings) -> Unit,
+    onOpen: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    fun tag(path: String) = when {
+        path.isBlank() -> "未设置"
+        path.startsWith("builtin:") -> "内置图"
+        else -> "相册图"
+    }
+    SubPage("卡片样式", onBack, subtitle = "月和卡各一张图，取景、可见度都能单独调。") {
+        IosSection(header = "卡片", footer = "点进去换图、挪位置。") {
+            IosRow(
+                label = "月历卡",
+                value = tag(settings.monthBg),
+                chevron = true,
+                height = 66.dp,
+                leading = {
+                    CardThumb(
+                        settings.monthBg, settings.monthFx, settings.monthFy,
+                        settings.monthZoom, settings.cardVeil,
+                        Modifier.size(46.dp), radius = 10, emptyHint = "空"
+                    )
+                    Spacer(Modifier.width(12.dp))
+                },
+                onClick = { onOpen("month") }
+            )
+            IosRow(
+                label = "其它卡片",
+                value = tag(settings.cardBg),
+                chevron = true,
+                height = 66.dp,
+                last = true,
+                leading = {
+                    CardThumb(
+                        settings.cardBg, settings.cardFx, settings.cardFy,
+                        settings.cardZoom, settings.cardVeil,
+                        Modifier.size(46.dp), radius = 10, emptyHint = "空"
+                    )
+                    Spacer(Modifier.width(12.dp))
+                },
+                onClick = { onOpen("card") }
+            )
+        }
+        IosSection(
+            header = "总开关",
+            footer = "关掉后卡片回到主题底色，照片还留着。"
+        ) {
+            IosRow(
+                "使用卡片图",
+                value = if (settings.cardArtOn) "开" else "关",
+                height = 54.dp,
+                last = true,
+                tail = {
+                    IosSwitch(settings.cardArtOn) { onSettings(settings.copy(cardArtOn = it)) }
+                }
+            )
+        }
+    }
+}
+
+/** 单张卡的背景设置：预览 + 换图 + 取景 + 可见度 */
+@Composable
+private fun SubCardArt(
+    target: String,
+    settings: Settings,
+    onSettings: (Settings) -> Unit,
+    onCrop: () -> Unit,
+    onBack: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isMonth = target == "month"
+    val path = if (isMonth) settings.monthBg else settings.cardBg
+    val fx = if (isMonth) settings.monthFx else settings.cardFx
+    val fy = if (isMonth) settings.monthFy else settings.cardFy
+    val zoom = if (isMonth) settings.monthZoom else settings.cardZoom
+    var srcOpen by remember { mutableStateOf(false) }
+
+    fun put(p: String) {
+        onSettings(if (isMonth) settings.copy(monthBg = p) else settings.copy(cardBg = p))
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val prefix = if (isMonth) "mbg_" else "cbg_"
+        scope.launch {
+            val file = File(ctx.filesDir, "$prefix${System.currentTimeMillis()}.jpg")
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(uri)!!.use { ins ->
+                        file.outputStream().use { out -> ins.copyTo(out) }
+                    }
+                    true
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                put(file.absolutePath)
+                withContext(Dispatchers.IO) {
+                    (ctx.filesDir.listFiles() ?: emptyArray())
+                        .filter { it.name.startsWith(prefix) && it.absolutePath != file.absolutePath }
+                        .forEach { it.delete() }
+                }
+            }
+        }
+    }
+
+    // 可见度：纸面越薄越能看见照片
+    val vis = ((1.00f - settings.cardVeil) / 0.50f * 100f).coerceIn(0f, 100f)
+
+    SubPage(if (isMonth) "月历卡背景" else "卡片背景", onBack) {
+        IosSection(header = "预览", footer = "和首页那张卡是同一套画法。") {
+            CardThumb(
+                path, fx, fy, zoom, settings.cardVeil,
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .height(200.dp),
+                radius = 18, emptyHint = "还没有图，点下面「更换照片」"
+            )
+        }
+        IosSection(header = "照片") {
+            IosRow("更换照片", chevron = true, onClick = { srcOpen = true })
+            IosRow("调整显示区域", chevron = true, onClick = onCrop)
+            IosRow("移除照片", valueColor = Red, last = true, onClick = { put("") })
+        }
+        IosSection(header = "显示", footer = "可见度越低，纸面越厚，字越清楚。") {
+            IosSliderRow(
+                label = "照片可见度",
+                value = vis,
+                range = 0f..100f,
+                valueText = "${vis.toInt()}%"
+            ) { v ->
+                onSettings(
+                    settings.copy(cardVeil = (1.00f - 0.50f * v / 100f).coerceIn(0.45f, 1f))
+                )
+            }
+        }
+    }
+
+    if (srcOpen) {
+        ArtSourceDialog(
+            onPick = { p -> srcOpen = false; put(p) },
+            onAlbum = { srcOpen = false; picker.launch("image/*") },
+            onDismiss = { srcOpen = false }
+        )
+    }
+}
+
+/** 换图的来源：两只内置插画 + 相册 */
+@Composable
+private fun ArtSourceDialog(
+    onPick: (String) -> Unit,
+    onAlbum: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val p = LocalPalette.current
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (p.dark) p.card2 else Color.White)
+                    .pointerInput(Unit) { detectTapGestures { } },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "换一张",
+                    color = TextMain,
+                    style = IosType.headline,
+                    modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)
+                )
+                listOf(
+                    Triple("builtin:month", "内置 · 提灯那张", R.drawable.art_month),
+                    Triple("builtin:card", "内置 · 铁锹那张", R.drawable.art_card)
+                ).forEach { (key, label, res) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onPick(key) }
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.fill)
+                        ) {
+                            Image(
+                                painter = androidx.compose.ui.res.painterResource(res),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, color = TextMain, style = IosType.body)
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(p.hairline)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onAlbum
+                        ),
+                    contentAlignment = Alignment.Center
+                ) { Text("从相册选", color = Blue, fontSize = 17.sp) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(p.hairline)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        ),
+                    contentAlignment = Alignment.Center
+                ) { Text("取消", color = TextDim, fontSize = 17.sp) }
+            }
+        }
+    }
+}
+
+/** 调整显示区域：拖图挪位置、双指缩放，下面两块小卡实时看竖屏/横屏效果 */
+@Composable
+private fun SubCrop(
+    target: String,
+    settings: Settings,
+    onSettings: (Settings) -> Unit,
+    onBack: () -> Unit
+) {
+    val isMonth = target == "month"
+    val path = if (isMonth) settings.monthBg else settings.cardBg
+    var fx by remember(path) { mutableFloatStateOf(if (isMonth) settings.monthFx else settings.cardFx) }
+    var fy by remember(path) { mutableFloatStateOf(if (isMonth) settings.monthFy else settings.cardFy) }
+    var zoom by remember(path) { mutableFloatStateOf(if (isMonth) settings.monthZoom else settings.cardZoom) }
+    val art = rememberCardArt(path, fx, fy, zoom, 0f, enabled = true)
+
+    fun save() {
+        if (isMonth) {
+            onSettings(settings.copy(monthFx = fx, monthFy = fy, monthZoom = zoom))
+        } else {
+            onSettings(settings.copy(cardFx = fx, cardFy = fy, cardZoom = zoom))
+        }
+        onBack()
+    }
+
+    SubPage("调整显示区域", onBack, subtitle = "拖图挪位置，双指缩放。") {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(330.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(LocalPalette.current.fill)
+                .pointerInput(path) {
+                    detectTransformGestures { _, pan, z, _ ->
+                        fx = (fx - pan.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        fy = (fy - pan.y / size.height.toFloat()).coerceIn(0f, 1f)
+                        zoom = (zoom * z).coerceIn(1f, 2.6f)
+                    }
+                }
+        ) {
+            val a = art
+            if (a == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("这张卡还没有图", color = TextDim, style = IosType.footnote)
+                }
+            } else {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawBgCover(a.bmp, size.width, size.height, a.fx, a.fy, a.zoom)
+                }
+                // 中心点只是提示「保留下来的那块以这里为中心」
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(26.dp)
+                        .border(3.dp, Color.White.copy(alpha = 0.92f), CircleShape)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                CardThumb(
+                    path, fx, fy, zoom, settings.cardVeil,
+                    Modifier.fillMaxWidth().height(140.dp), radius = 12, emptyHint = "空"
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("竖屏", color = TextDim, style = IosType.caption2)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                CardThumb(
+                    path, fx, fy, zoom, settings.cardVeil,
+                    Modifier.fillMaxWidth().height(96.dp), radius = 12, emptyHint = "空"
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("横屏", color = TextDim, style = IosType.caption2)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            IosButton("重置为居中", IosButtonStyle.Gray, Modifier.weight(1f)) {
+                fx = 0.5f; fy = 0.5f; zoom = 1f
+            }
+            Spacer(Modifier.width(10.dp))
+            IosButton("保存", IosButtonStyle.Filled, Modifier.weight(1f)) { save() }
+        }
+    }
+}
+
 /**
  * 内置主题：一套配色 + 材质 + 深浅，点一下全上。
  * 只改观感相关的几项（主题色、深色模式、去色、材质），工资、班次、数据一个都不动。
@@ -5760,7 +6148,12 @@ private val PresetThemes = listOf(
 )
 
 @Composable
-private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack: () -> Unit) {
+private fun SubTheme(
+    settings: Settings,
+    onSettings: (Settings) -> Unit,
+    onCards: () -> Unit = {},
+    onBack: () -> Unit
+) {
     val dark = LocalPalette.current.dark
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -5988,30 +6381,11 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             }
             IosDivider(16.dp)
             IosRow(
-                label = "月历卡图片",
-                value = if (settings.monthBg.isBlank()) "未设置" else "已设置",
+                label = "卡片样式",
+                value = "月历卡 · 其它卡",
                 chevron = true,
-                onClick = { pickTarget = "month"; picker.launch("image/*") }
+                onClick = onCards
             )
-            if (settings.monthBg.isNotBlank()) {
-                IosRow(
-                    label = "清除月历卡图片", valueColor = Red,
-                    onClick = { onSettings(settings.copy(monthBg = "")) }
-                )
-            }
-            IosDivider(16.dp)
-            IosRow(
-                label = "卡片图片",
-                value = if (settings.cardBg.isBlank()) "未设置" else "已设置",
-                chevron = true,
-                onClick = { pickTarget = "card"; picker.launch("image/*") }
-            )
-            if (settings.cardBg.isNotBlank()) {
-                IosRow(
-                    label = "清除卡片图片", valueColor = Red,
-                    onClick = { onSettings(settings.copy(cardBg = "")) }
-                )
-            }
             IosDivider(16.dp)
             IosSliderRow(
                 label = "模糊程度",
@@ -6899,7 +7273,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "120", last = true)
+            IosRow("构建号", "121", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7153,7 +7527,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "120", last = true)
+            IosRow("构建号", "121", last = true)
         }
 
         IosSection(

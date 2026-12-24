@@ -1,5 +1,7 @@
 package com.shuaiqi.shiftpay.ui
 
+import com.shuaiqi.shiftpay.R
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,7 +75,7 @@ fun GlassPanel(
     /** 给染色掺一点色（返回圆钮用主题色），避免压在背景图上整块透下去 */
     washTint: Color? = null,
     /** 卡片里的照片（月历卡、其它卡各一份）；null = 不铺，走原来的纯色纸面 */
-    bg: ImageBitmap? = LocalCardBackdrop.current,
+    bg: CardArt? = LocalCardBackdrop.current,
     content: @Composable BoxScope.() -> Unit
 ) {
     when (LocalLook.current) {
@@ -92,7 +95,7 @@ private fun FlatPanel(
     modifier: Modifier,
     radius: Int,
     circle: Boolean,
-    bg: ImageBitmap?,
+    bg: CardArt?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -104,8 +107,8 @@ private fun FlatPanel(
             .clip(shape)
             .drawWithCache {
                 onDrawBehind {
-                    if (bg != null) drawBgCover(bg, size.width, size.height)
-                    drawRect(p.card.copy(alpha = if (bg != null) 0.86f else 1f))
+                    if (bg != null) drawBgCover(bg.bmp, size.width, size.height, bg.fx, bg.fy, bg.zoom)
+                    drawRect(p.card.copy(alpha = bg?.veil ?: 1f))
                 }
             }
             .border(1.dp, p.line, shape)
@@ -120,7 +123,7 @@ private fun FrostPanel(
     elevation: Int,
     shadow: Boolean,
     fill: Float,
-    bg: ImageBitmap?,
+    bg: CardArt?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -139,9 +142,9 @@ private fun FrostPanel(
             modifier = Modifier
                 .clip(shape)
                 .drawWithCache {
-                    val veil = if (bg != null) 0.86f else 1f
+                    val veil = bg?.veil ?: 1f
                     onDrawBehind {
-                        if (bg != null) drawBgCover(bg, size.width, size.height)
+                        if (bg != null) drawBgCover(bg.bmp, size.width, size.height, bg.fx, bg.fy, bg.zoom)
                         drawRect(
                             Brush.verticalGradient(
                                 listOf(
@@ -195,7 +198,7 @@ private fun LiquidPanel(
     shadow: Boolean,
     fill: Float,
     circle: Boolean,
-    bg: ImageBitmap?,
+    bg: CardArt?,
     content: @Composable BoxScope.() -> Unit
 ) {
     val p = LocalPalette.current
@@ -226,7 +229,7 @@ private fun LiquidPanel(
                     // 所以没图的时候大卡片当「纸」用（近白不透明），有图才当「玻璃」用。
                     // 卡里铺了照片：照片自己就是底，纸面压薄一点透出来，但必须够厚，字还要看清
                     val photo = bg != null
-                    val veil = if (photo) 0.86f else 1f
+                    val veil = bg?.veil ?: 1f
                     val solid = !glass.hasImage || photo
                     val airy = (1.06f - tint * 0.26f).coerceIn(0.78f, 1.10f)
                     val topAlpha = if (solid) ((0.94f - tint * 0.10f) * veil).coerceIn(0f, 1f)
@@ -293,7 +296,7 @@ private fun LiquidPanel(
                     val inset = hairStroke * 1.25f
                     onDrawBehind {
                         // 0 卡里的照片（有才画）：铺满裁剪区，上面再压纸面
-                        if (bg != null) drawBgCover(bg, w, h)
+                        if (bg != null) drawBgCover(bg.bmp, w, h, bg.fx, bg.fy, bg.zoom)
                         // 1 玻璃本体（染色）
                         drawRoundRect(brush = body, cornerRadius = corner)
                         // 2 厚度与内暗
@@ -684,53 +687,120 @@ fun GlassCircle(modifier: Modifier = Modifier, size: Int = 30, content: @Composa
  * 卡片里那张照片：按月历卡 / 其它卡分开存，谁用谁取。
  * 默认 null（不铺图），需要的那一层用 CompositionLocalProvider 盖上去。
  */
-val LocalCardBackdrop = compositionLocalOf<ImageBitmap?> { null }
+/** 一张卡片底图：解出来的位图 + 取景（中心点、放大倍数）+ 纸面遮盖 */
+data class CardArt(
+    val bmp: ImageBitmap,
+    val fx: Float = 0.5f,
+    val fy: Float = 0.5f,
+    val zoom: Float = 1f,
+    val veil: Float = 0.86f
+)
+
+val LocalCardBackdrop = compositionLocalOf<CardArt?> { null }
 
 /**
  * 解码一张当卡片底的照片：长边压到 [longSide] 就够（卡片本身没多大），
  * 太大的图铺进小圆角里只会白占内存。读不出来就是 null，卡片退回纯色纸面。
  */
 @Composable
-fun rememberCardBitmap(path: String, longSide: Int = 720): ImageBitmap? {
-    if (path.isBlank()) return null
+fun rememberCardArt(
+    path: String,
+    fx: Float,
+    fy: Float,
+    zoom: Float,
+    veil: Float,
+    enabled: Boolean = true,
+    longSide: Int = 900
+): CardArt? {
+    if (path.isBlank() || !enabled) return null
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, path, longSide) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeFile(path, probe)
-                if (probe.outWidth <= 0 || probe.outHeight <= 0) return@runCatching null
-                var sample = 1
-                while (maxOf(probe.outWidth, probe.outHeight) / sample > longSide * 2) sample *= 2
-                android.graphics.BitmapFactory.decodeFile(
-                    path,
-                    android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-                )?.asImageBitmap()
+                val o = android.graphics.BitmapFactory.Options()
+                // 内置那两张在 res 里，不再读文件
+                if (path.startsWith("builtin:")) {
+                    val id = when (path.removePrefix("builtin:")) {
+                        "month" -> R.drawable.art_month
+                        else -> R.drawable.art_card
+                    }
+                    android.graphics.BitmapFactory.decodeResource(ctx.resources, id, o)?.asImageBitmap()
+                } else {
+                    val probe = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(path, probe)
+                    if (probe.outWidth <= 0 || probe.outHeight <= 0) return@runCatching null
+                    var sample = 1
+                    while (maxOf(probe.outWidth, probe.outHeight) / sample > longSide * 2) sample *= 2
+                    android.graphics.BitmapFactory.decodeFile(
+                        path,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    )?.asImageBitmap()
+                }
             }.getOrNull()
         }
     }
-    return bmp
+    val b = bmp ?: return null
+    return CardArt(b, fx.coerceIn(0f, 1f), fy.coerceIn(0f, 1f), zoom.coerceIn(1f, 2.6f), veil.coerceIn(0f, 1f))
 }
 
 /** 把图按「铺满裁中间」画进给定矩形——不用 Image 组件，直接落在卡片自己的画布上 */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBgCover(
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBgCover(
     img: ImageBitmap,
     w: Float,
     h: Float,
+    fx: Float = 0.5f,
+    fy: Float = 0.5f,
+    zoom: Float = 1f,
     alpha: Float = 1f
 ) {
     val iw = img.width.toFloat()
     val ih = img.height.toFloat()
     if (iw <= 0f || ih <= 0f || w <= 0f || h <= 0f) return
-    val k = maxOf(w / iw, h / ih)
+    val k = maxOf(w / iw, h / ih) * zoom.coerceIn(1f, 2.6f)
     val sw = (w / k).coerceAtMost(iw)
     val sh = (h / k).coerceAtMost(ih)
     drawImage(
         image = img,
-        srcOffset = IntOffset(((iw - sw) / 2f).roundToInt(), ((ih - sh) / 2f).roundToInt()),
+        srcOffset = IntOffset(
+            ((iw - sw) * fx.coerceIn(0f, 1f)).roundToInt(),
+            ((ih - sh) * fy.coerceIn(0f, 1f)).roundToInt()
+        ),
         srcSize = IntSize(sw.roundToInt().coerceAtLeast(1), sh.roundToInt().coerceAtLeast(1)),
         dstOffset = IntOffset.Zero,
         dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
         alpha = alpha,
         filterQuality = FilterQuality.Medium
     )
+}
+
+/** 卡片底图的缩略预览：跟真卡同一套取景和遮罩，列表里看到什么，首页就是什么 */
+@Composable
+fun CardThumb(
+    path: String,
+    fx: Float,
+    fy: Float,
+    zoom: Float,
+    veil: Float,
+    modifier: Modifier = Modifier,
+    radius: Int = 12,
+    emptyHint: String = "未设置"
+) {
+    val p = LocalPalette.current
+    val art = rememberCardArt(path, fx, fy, zoom, veil, enabled = true, longSide = 420)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(radius.dp))
+            .background(p.fill),
+        contentAlignment = Alignment.Center
+    ) {
+        val a = art
+        if (a == null) {
+            Text(emptyHint, color = p.dim, fontSize = 11.sp)
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                drawBgCover(a.bmp, size.width, size.height, a.fx, a.fy, a.zoom)
+                drawRect(p.card.copy(alpha = a.veil))
+            }
+        }
+    }
 }
