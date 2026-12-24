@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.17"
+private const val APP_VERSION = "3.18"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2202,6 +2202,8 @@ private fun CalendarTab(
     // pager 的 userScrollEnabled=false 之后，竖直位移它一点不碰，LazyColumn 直接接管。
     // 另外：过渡没走完之前两层都不收点击。淡出那 380ms 手指还按在屏幕上，
     // 下层若已经 enabled，抬手就会误触到下面的日期格子（用户反馈的「误触天色块」）。
+    // 捏合越过半程后就不再跟手指了，剩下的交给动画；这个标记管「已经交出去了」
+    var pinchCommitted by remember { mutableStateOf(false) }
     var monthHot by remember { mutableStateOf(!yearView) }
     var yearHot by remember { mutableStateOf(yearView) }
     var hotInit by remember { mutableStateOf(false) }
@@ -2218,25 +2220,27 @@ private fun CalendarTab(
     var yearBuilt by remember { mutableStateOf(yearView) }
     val zoomScope = rememberCoroutineScope()
     val zoomJob = remember { arrayOfNulls<Job>(1) }
-    fun zoomTo(target: Float, dur: Int) {
+    fun zoomTo(target: Float, dur: Int, onDone: (() -> Unit)? = null) {
         zoomJob[0]?.cancel()
         zoomJob[0] = zoomScope.launch {
             animate(
                 initialValue = zoomProg,
                 targetValue = target,
-                // 一镜到底走线性时间，非线性交给那两条抛物线（每帧都有实打实的变化，
-                // 560ms 在 60Hz 上约 33 帧）；关掉开关时才回到带缓动的淡入淡出
+                // 480ms 在 60Hz 上约 29 帧，30Hz 屏也有 14 帧，够看清曲线形状；
+                // 关掉开关时才回到带缓动的淡入淡出
                 animationSpec = tween(
                     dur,
-                    // 起步冲出去、末段慢慢落定：这条曲线本身就是「高度层次」的一半，
-                    // 匀速推进最像 PPT 翻页
-                    easing = if (oneShot) CubicBezierEasing(0.28f, 0.92f, 0.06f, 1f)
+                    // 曲线的四个控制点 x 必须递增：0 → 0.18 → 0.32 → 1。
+                    // 上一版是 0.28 → 0.06，x 轴回折了，采样出来前段一顿一顿、末段又几乎不动，
+                    // 眼睛读到的就是「线性 + 撞停」。这条是真·先快后慢，长尾收得软
+                    easing = if (oneShot) CubicBezierEasing(0.18f, 0.89f, 0.32f, 1f)
                     else CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
                 )
             ) { v, _ -> zoomProg = v }
             // 退场动画真的走完才拆：以前是调用的当下就拆，年历墙一帧内硬切消失，
             // 而月历卡那时还是全透明的，中间就露出半秒空屏（录屏里那段空白就是它）
             if (target <= 0f) yearBuilt = false
+            onDone?.invoke()
         }
     }
     LaunchedEffect(yearView, oneShot) {
@@ -2246,7 +2250,7 @@ private fun CalendarTab(
                 .format(zoomProg)
         )
         if (yearView && oneShot) withFrameNanos { }
-        zoomTo(if (yearView) 1f else 0f, if (oneShot) 560 else 190)
+        zoomTo(if (yearView) 1f else 0f, if (oneShot) 480 else 190)
     }
     // 预测返回松手 / 取消时 backPull 会归零。若这一下真的退回了月历，就直接落位：
     // 否则年视图会先弹回 1 再动画回 0，看着像闪一下。
@@ -2267,30 +2271,57 @@ private fun CalendarTab(
             .fillMaxSize()
             .nestedScroll(scrollConn)
             .calendarGestures(
+                // 一镜到底开着的时候，捏合完全由 onPinch 接管：那一套按「进度」走，
+                // 这里按「累计 58px」的老旁路必须关掉，否则它会抢在进度之前先切视图
                 onShrink = {
-                    if (!yearView) {
+                    if (!oneShot && !yearView) {
                         shownYear = ymNow.year
                         yearBuilt = true
                         onYearView(true)
                     }
                 },
-                onSpread = { if (yearView) onYearView(false) },
+                onSpread = { if (!oneShot && yearView) onYearView(false) },
                 onPinch = { r ->
-                    if (r < 0f) {
-                        // 松手：过了半程就落到对应那一侧，否则回弹（progress 可能停在半路，这里负责收尾）
-                        val go = zoomProg > 0.5f
-                        if (go) yearBuilt = true
-                        if (go != yearView) {
-                            Dbg.log("GEST", "pinch end -> ${if (go) "year" else "month"}")
-                            onYearView(go)
-                        } else zoomTo(if (go) 1f else 0f, 460)
-                    } else {
-                        yearBuilt = true
-                        zoomJob[0]?.cancel()
-                        dragPull = 0f
-                        // 月历里合拢（r 变小）＝推镜头 0→1；年视图里张开（r 变大）＝拉镜头 1→0。
-                        // 两个方向都跟着两指距离走，不是等过阈值才突然切。
-                        // 0.42：得捏/张到快一半才到头，留出松手那一段收尾动画，不会一碰就到底
+                    if (oneShot) {
+                        if (r < 0f) {
+                            // 松手：还没越过半程就回弹
+                            if (!pinchCommitted) {
+                                val go = zoomProg > 0.5f
+                                if (go) yearBuilt = true
+                                if (go != yearView) {
+                                    Dbg.log("GEST", "pinch end -> ${if (go) "year" else "month"}")
+                                    onYearView(go)
+                                } else zoomTo(if (go) 1f else 0f, 320)
+                            }
+                            pinchCommitted = false
+                        } else if (!pinchCommitted) {
+                            if (!yearBuilt) {
+                                // 年历墙在第一次上报时才建，而且建的位置就是它最终该在的位置
+                                shownYear = ymNow.year
+                                yearBuilt = true
+                            }
+                            zoomJob[0]?.cancel()
+                            dragPull = 0f
+                            // 月历里合拢＝推镜头 0→1；年视图里张开＝拉镜头 1→0。
+                            // 0.42：捏到快一半就到头，但手指只驱动前半程——
+                            // 越过 50% 立刻交给动画，后半段手指再快也不会把画面一冲到底
+                            val t = if (yearView) (r - 1f) / 0.42f else (1f - r) / 0.42f
+                            val raw = if (yearView) 1f - t else t
+                            zoomProg =
+                                if (yearView) raw.coerceIn(0.5f, 1f) else raw.coerceIn(0f, 0.5f)
+                            if ((!yearView && raw >= 0.5f) || (yearView && raw <= 0.5f)) {
+                                pinchCommitted = true
+                                val goYear = !yearView
+                                if (goYear) yearBuilt = true
+                                Dbg.log("GEST", "pinch commit -> ${if (goYear) "year" else "month"}")
+                                // 420ms 只跑后半程：落得比松手回弹慢，收尾才不像被人拽了一下
+                                zoomTo(if (goYear) 1f else 0f, 420) {
+                                    if (goYear != yvNow) onYearView(goYear)
+                                }
+                            }
+                        }
+                    } else if (r >= 0f) {
+                        // 关掉一镜到底时仍然让淡入淡出跟着手指走一点，观感不至于断层
                         val t = if (yearView) (r - 1f) / 0.42f else (1f - r) / 0.42f
                         zoomProg =
                             if (yearView) (1f - t).coerceIn(0f, 1f) else t.coerceIn(0f, 1f)
@@ -2339,6 +2370,14 @@ private fun CalendarTab(
         // 年历墙的「推近」：过渡里它从稍远的位置（0.96）推到正面（1.0）。
         // 卡片缩小的落点要按这一刻墙的实际缩放换算，不然最后一下对不齐
         fun wallScaleOf(p: Float): Float = 0.96f + 0.04f * p
+        // 卡片只在前 52% 里走完「缩小 + 移位」，用的是 easeOutCubic：起步就把大半截距离吃掉，
+        // 到 LAND_P 时正好压在年历墙那一格上，之后锁死不动。
+        // 这一条是「中途换人」的关键——卡片停在格子上淡出，最后一格上看到的是墙里那个小历，
+        // 而不是一张大日历一路缩到跟格子一样大、还叠在格子上晃
+        fun landOf(p: Float): Float {
+            val t = (p / 0.52f).coerceIn(0f, 1f)
+            return 1f - (1f - t) * (1f - t) * (1f - t)
+        }
         // 双指在捏的时候，月历一律不收点击：跟手阶段 yearView 还是 false，
         // 那一段的点击原本还归月历管，手指一抬正好落在日期格上就是误触。
         // 用 derivedStateOf 是为了只在跨过这个阈值时重组一次，不是每帧
@@ -2375,8 +2414,9 @@ private fun CalendarTab(
                         val ws = wallScaleOf(p)
                         scaleX = ws; scaleY = ws
                         translationX = 0f; translationY = 0f
-                        // 显影比卡片退场稍微滞后一点，先有卡片在动，墙再跟上
-                        alpha = ((p - 0.10f) / 0.55f).coerceIn(0f, 1f)
+                        // 显影跟着卡片落位走：卡片压到格子上那一刻（p≈0.52）墙基本已经显形，
+                        // 后面 0.48 只剩墙自己从 0.96 推到 1，所以交接看不出缝
+                        alpha = ((p - 0.05f) / 0.48f).coerceIn(0f, 1f)
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
@@ -2553,7 +2593,7 @@ private fun CalendarTab(
             Modifier
                 .fillMaxWidth()
                 .onSizeChanged { hActions = it.height }
-                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) }
+                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 2.2f).coerceIn(0f, 1f) }
         ) {
         MonthActions(
             onYear = { shownYear = ymNow.year; onYearView(true) },
@@ -2572,7 +2612,7 @@ private fun CalendarTab(
             Modifier
                 .fillMaxWidth()
                 .onSizeChanged { hSwitch = it.height }
-                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) }
+                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 2.2f).coerceIn(0f, 1f) }
         ) {
         MonthSwitcher(
             pager = pager,
@@ -2606,13 +2646,12 @@ private fun CalendarTab(
                     }
                 }
                 .graphicsLayer {
-                    // 一镜到底：就这一张卡在缩，一路缩成年历墙上「这一月」那一格，
-                    // 中心同时挪到那格的中心。顶栏、说明行不跟着缩（它们各自淡掉），
-                    // 所以画面上看到的是「这张月历被推进了年历墙里」，不是整页缩成一个小方块
+                    // 一镜到底：就这一张卡在缩、在挪，顶栏和说明行不跟着缩（各自淡掉）。
+                    // 它只走前 52% 就落位，之后原地淡出，剩下半程全是年历墙自己在显影推近——
+                    // 层次就是这么来的：先有「卡在前面落下来」，再有「墙在后面浮起来」
                     val p = zoomP()
-                    this.alpha = reveal.value *
-                        if (oneShot) (1f - p * 1.30f).coerceIn(0f, 1f) else 1f
                     if (oneShot) {
+                        val land = landOf(p)
                         // 那一格在这一刻长在哪、多大：墙还在推近，位置要跟着算，
                         // 否则最后几帧会差出一两个像素，看着就是「叠不严」
                         val ws = wallScaleOf(p)
@@ -2621,13 +2660,20 @@ private fun CalendarTab(
                         val bcx = geoW / 2f + ws * (blockCx - geoW / 2f)
                         val bcy = geoH / 2f + ws * (blockCy - geoH / 2f)
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        scaleX = 1f - (1f - bw / cardW) * p
-                        scaleY = 1f - (1f - bh / cardH) * p
-                        translationX = p * (bcx - cardCx)
-                        // 中段先抬起来一点再落回：卡片不是贴着桌面平移过去，
-                        // 是被拿起来放进那一格的。p=1 时这一项归零，不影响最终对位
-                        translationY = p * (bcy - cardCy) -
-                            kotlin.math.sin(Math.PI * p).toFloat() * 10.dp.toPx()
+                        scaleX = (1f - (1f - bw / cardW) * land).coerceAtLeast(0.04f)
+                        scaleY = (1f - (1f - bh / cardH) * land).coerceAtLeast(0.04f)
+                        translationX = land * (bcx - cardCx)
+                        // 落位途中先抬起来、再落下去，落地那一下带一丝回弹（都被 (1-t) 压住，
+                        // t=1 时两项都归零，不会把卡片放到格子外面去）
+                        val t = (p / 0.52f).coerceIn(0f, 1f)
+                        val lift = kotlin.math.sin(Math.PI * t).toFloat() * 10.dp.toPx()
+                        val drop = kotlin.math.sin(2.0 * Math.PI * t).toFloat() * 2.5.dp.toPx() * (1f - t)
+                        translationY = land * (bcy - cardCy) - lift + drop
+                        // 0.30 开始退，0.60 退净：卡片是「落进那一格」然后消失，
+                        // 不是一路半透明地缩到 p=1 还在跟格子叠着
+                        this.alpha = reveal.value * ((0.60f - p) / 0.30f).coerceIn(0f, 1f)
+                    } else {
+                        this.alpha = reveal.value
                     }
                 }
         ) {
@@ -2667,7 +2713,7 @@ private fun CalendarTab(
                 .padding(start = 16.dp, end = 16.dp, top = 10.dp)
                 // 它也属于「月视图」，一镜到底里必须跟着淡：以前没管它，
                 // 年视图开到一半还能看见「农历 冬月十七」压在下半屏
-                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) },
+                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 2.2f).coerceIn(0f, 1f) },
             enabled = monthTouch
         )
         // 第 5 行：弹性空白。铺满到底，dock 再高也不会压住第 4 行；
@@ -7412,7 +7458,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "128", last = true)
+            IosRow("构建号", "129", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7666,7 +7712,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "128", last = true)
+            IosRow("构建号", "129", last = true)
         }
 
         IosSection(
