@@ -188,7 +188,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.14"
+private const val APP_VERSION = "3.15"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2229,10 +2229,10 @@ private fun CalendarTab(
                     easing = if (oneShot) LinearEasing else CubicBezierEasing(0.22f, 0.9f, 0.2f, 1f)
                 )
             ) { v, _ -> zoomProg = v }
+            // 退场动画真的走完才拆：以前是调用的当下就拆，年历墙一帧内硬切消失，
+            // 而月历卡那时还是全透明的，中间就露出半秒空屏（录屏里那段空白就是它）
+            if (target <= 0f) yearBuilt = false
         }
-        // 退场动画结束就把年视图那层拆掉：它是一整排年份的 LazyColumn，
-        // 留在组合树里每次翻月/改记录都要跟着重组，翻页就掉帧
-        if (target <= 0f) yearBuilt = false
     }
     LaunchedEffect(yearView, oneShot) {
         if (yearView) yearBuilt = true
@@ -2240,6 +2240,7 @@ private fun CalendarTab(
             "ZOOM", "yearView=$yearView oneShot=$oneShot from=%.2f monthHot=$monthHot yearHot=$yearHot menu=$menuOpen"
                 .format(zoomProg)
         )
+        if (yearView && oneShot) withFrameNanos { }
         zoomTo(if (yearView) 1f else 0f, if (oneShot) 560 else 190)
     }
     // 预测返回松手 / 取消时 backPull 会归零。若这一下真的退回了月历，就直接落位：
@@ -2329,13 +2330,6 @@ private fun CalendarTab(
             return if (pl > 0f) (1f - pl).coerceIn(0f, 1f) else zoomProg
         }
         fun zoomP(): Float { val z = zoomZ(); return 1f - (1f - z) * (1f - z) }
-        val revealP = remember {
-            derivedStateOf {
-                val pl = maxOf(backPull.value, dragPull)
-                val z = if (pl > 0f) (1f - pl).coerceIn(0f, 1f) else zoomProg
-                1f - (1f - z) * (1f - z)
-            }
-        }
         if (yearBuilt) {
         Box(
             Modifier
@@ -2350,7 +2344,7 @@ private fun CalendarTab(
                         // 那一格的位置始终不动，月历卡缩过去才可能严丝合缝地落进去
                         scaleX = 1f; scaleY = 1f
                         translationX = 0f; translationY = 0f
-                        alpha = (p * 2f).coerceIn(0f, 1f)
+                        alpha = (p * 1.8f).coerceIn(0f, 1f)
                     } else {
                         scaleX = 1f; scaleY = 1f
                         translationY = 0f
@@ -2359,7 +2353,6 @@ private fun CalendarTab(
                     }
                 }
         ) {
-        CompositionLocalProvider(LocalYearReveal provides revealP) {
         // 年视图是一个连续的年份列表：上下滚就是滚轮一样一年接一年地过，
         // 不是「滑一下跳一年」。范围给到前后几十年，翻起来够用也够快。
         // 和月历分页同一个时间窗：能滚到的年份，点下去一定能跳过去
@@ -2509,7 +2502,6 @@ private fun CalendarTab(
         }
         }
         }
-        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -2617,7 +2609,10 @@ private fun CalendarTab(
             ym = ymNow,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                // 它也属于「月视图」，一镜到底里必须跟着淡：以前没管它，
+                // 年视图开到一半还能看见「农历 冬月十七」压在下半屏
+                .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) },
             enabled = monthHot
         )
         // 第 5 行：弹性空白。铺满到底，dock 再高也不会压住第 4 行；
@@ -7362,7 +7357,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "125", last = true)
+            IosRow("构建号", "126", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7616,7 +7611,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "125", last = true)
+            IosRow("构建号", "126", last = true)
         }
 
         IosSection(

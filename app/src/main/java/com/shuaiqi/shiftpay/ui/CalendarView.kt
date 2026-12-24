@@ -598,15 +598,6 @@ fun trim2(v: Double): String = trim1(v).let { if (it.contains(".")) it else it }
 // ---------------- 年视图（双指捏合切换） ----------------
 
 /**
- * 月→年过渡的显影进度（0=还没显，1=全显）。
- * 每一格按自己的位置错开淡入，所以只能给「读取器」而不是值：
- * 在 graphicsLayer 里读它，动画每帧只重建图层，不会把整面年历重组一遍。
- */
-val LocalYearReveal: androidx.compose.runtime.ProvidableCompositionLocal<
-    androidx.compose.runtime.State<Float>> =
-    androidx.compose.runtime.compositionLocalOf { androidx.compose.runtime.mutableStateOf(1f) }
-
-/**
  * 一年一张：3 列 × 4 行的小月历，只放日期数字。
  * 不画班次色块、不写加班时长——缩到这么小全是碎块就看不清了，
  * 选好月份回到月历再看细节。
@@ -649,8 +640,7 @@ fun YearGrid(
                         measurer = m,
                         today = t,
                         enabled = enabled,
-                        dimWeekend = dimWeekendOf(modeId),
-                        staggerIdx = r * 3 + c
+                        dimWeekend = dimWeekendOf(modeId)
                     )
                 }
             }
@@ -669,9 +659,7 @@ private fun MiniMonth(
     today: LocalDate = LocalDate.now(),
     enabled: Boolean = true,
     // 和月历共用一条「周末灰」规则：单休/大小周只把周日画成蓝色
-    dimWeekend: List<Int> = listOf(5, 6),
-    // 它在年历墙上的格位（0..11）：月→年过渡时按这个顺序错开浮出来
-    staggerIdx: Int = -1
+    dimWeekend: List<Int> = listOf(5, 6)
 ) {
     val p = LocalPalette.current
     val first = remember(year, month) { LocalDate.of(year, month, 1) }
@@ -739,18 +727,8 @@ private fun MiniMonth(
         }
         out
     }
-    val revealState = LocalYearReveal.current
     Column(
         modifier = modifier
-            // 只在图层里读进度：每帧重建的是图层，不是这 12 块 Canvas
-            .graphicsLayer {
-                if (staggerIdx >= 0) {
-                    val pv = revealState.value
-                    if (pv < 1f) {
-                        alpha = ((pv - 0.05f - staggerIdx * 0.022f) / 0.42f).coerceIn(0f, 1f)
-                    }
-                }
-            }
             .padding(horizontal = 2.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
