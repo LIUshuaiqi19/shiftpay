@@ -174,10 +174,11 @@ private fun LiquidPanel(
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
         modifier = if (shadow) modifier.shadow(
-            elevation = (if (p.dark) elevation.toFloat() else elevation * 0.66f).dp,
+            // 浅色主题下投影压得很轻：底色是纯色，影子一重就成一圈灰方框
+            elevation = (if (p.dark) elevation.toFloat() else elevation * 0.40f).dp,
             shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.55f else 0.10f),
-            spotColor = Color.Black.copy(alpha = if (p.dark) 0.50f else 0.12f)
+            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.55f else 0.045f),
+            spotColor = Color.Black.copy(alpha = if (p.dark) 0.50f else 0.06f)
         ) else modifier
     ) {
         Box(
@@ -437,8 +438,8 @@ private fun LumiGlassPanel(
             // Lumi 的投影 24dp（按下再 +4），这里按传进来的高度放一档
             elevation = (elevation * 1.7f).coerceIn(10f, 24f).dp,
             shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.20f else 0.06f),
-            spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.16f)
+            ambientColor = Color.Black.copy(alpha = if (p.dark) 0.20f else 0.03f),
+            spotColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.09f)
         ) else modifier
     ) {
         Box(

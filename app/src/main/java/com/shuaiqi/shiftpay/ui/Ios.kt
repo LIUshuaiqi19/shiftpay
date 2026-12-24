@@ -33,7 +33,13 @@ import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -1255,5 +1261,89 @@ private fun NumField(label: String, value: String, unit: String, onChange: (Stri
         )
         Spacer(Modifier.width(4.dp))
         Text(unit, color = TextDim, style = IosType.footnote)
+    }
+}
+
+/**
+ * iOS 式下拉选择行：右侧显示当前值，点一下贴着这一行弹出选项。
+ *
+ * 原来是三四个 IosRow 平铺，选项一多就变成一张清单，把别的东西全挤出屏幕。
+ */
+@Composable
+fun IosSelectRow(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onPick: (String) -> Unit,
+    enabled: Boolean = true,
+    last: Boolean = false
+) {
+    var open by remember { mutableStateOf(false) }
+    var rowPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val shown = options.firstOrNull { it.first == value }?.second ?: value
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { rowPx = it.size.height }
+        ) {
+            IosRow(
+                label = label,
+                value = shown,
+                valueColor = if (enabled) TextDim else TextDim,
+                chevron = true,
+                last = last,
+                labelColor = if (enabled) TextMain else TextDim,
+                onClick = { if (enabled) open = true }
+            )
+        }
+        if (open) {
+            Popup(
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, rowPx),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(190.dp)
+                        .shadow(14.dp, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Surface1)
+                        .padding(vertical = 4.dp)
+                ) {
+                    options.forEach { (key, text) ->
+                        val on = key == value
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onPick(key)
+                                    open = false
+                                }
+                                .heightIn(min = 42.dp)
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text,
+                                color = if (on) Blue else TextMain,
+                                style = IosType.body
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (on) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Blue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

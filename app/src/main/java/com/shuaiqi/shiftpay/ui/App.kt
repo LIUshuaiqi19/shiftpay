@@ -180,7 +180,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.95"
+private const val APP_VERSION = "2.96"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -1513,14 +1513,7 @@ private enum class Sub(val title: String) {
 }
 
 /** 光斑：多段径向渐变把边缘自己软掉，不用 Modifier.blur（省掉每帧的离屏模糊） */
-private fun blobBrush(c: Color): Brush = Brush.radialGradient(
-    0f to c,
-    0.5f to c.copy(alpha = c.alpha * 0.42f),
-    0.78f to c.copy(alpha = c.alpha * 0.12f),
-    1f to Color.Transparent
-)
-
-/** 背景：底色 + 三团光斑，玻璃叠在上面才有内容可透 */
+/** 背景：一层纯底色（或用户自己设的图）。不再默认铺渐变光斑 */
 @Composable
 private fun LiquidBackground(settings: Settings) {
     val p = LocalPalette.current
@@ -1582,26 +1575,8 @@ private fun LiquidBackground(settings: Settings) {
             )
             return@Box
         }
-        Box(
-            Modifier
-                .size(420.dp)
-                .offset(x = -130.dp, y = -160.dp)
-                .background(blobBrush(p.blob1))
-        )
-        Box(
-            Modifier
-                .size(380.dp)
-                .align(Alignment.BottomEnd)
-                .offset(x = 70.dp, y = 90.dp)
-                .background(blobBrush(p.blob2))
-        )
-        Box(
-            Modifier
-                .size(300.dp)
-                .align(Alignment.TopEnd)
-                .offset(x = 60.dp, y = 180.dp)
-                .background(blobBrush(p.blob3))
-        )
+        // 默认背景就是一层纯底色：不再画那三团渐变光斑。
+        // 玻璃要透的是「真东西」，底色干净时层次交给卡片自己的 rim 和投影，不再靠背景堆色。
     }
 }
 
@@ -5662,30 +5637,22 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             }
         }
     }
-    SubPage(
-        "主题设置", onBack,
-        subtitle = "主题色有九种，深色模式单独配了一套夜间玻璃。"
-    ) {
+    SubPage("主题设置", onBack) {
         val look = lookOf(settings.look)
-        IosSection(
-            header = "外观",
-            footer = "决定卡片、面板和底部 dock 用什么材质。液态玻璃：通透、有边缘折射和厚度；磨砂：雾面柔光、不透影；扁平：纯色卡片加一根细边，圆角更小、没有高光。"
-        ) {
-            Look.values().forEachIndexed { i, l ->
-                IosRow(
-                    label = l.label,
-                    value = if (l == look) "已选" else l.note,
-                    valueColor = if (l == look) Blue else TextDim,
-                    last = i == Look.values().lastIndex,
-                    onClick = { onSettings(settings.copy(look = l.key)) }
-                )
-            }
+        IosSection(header = "外观") {
+            IosSelectRow(
+                label = "材质",
+                value = settings.look,
+                options = Look.values().map { it.key to it.label },
+                onPick = { onSettings(settings.copy(look = it)) },
+                last = true
+            )
         }
         // 真采样的实时预览：参数是给「按钮 / 胶囊 / dock」这类小元件的，大卡片不采样，
         // 所以要有个地方当场看得见变化，不然调滑杆会觉得没反应
         IosSection(
             header = "预览",
-            footer = "这几块就是真采样的玻璃本体，跟你手上的按钮、dock 同一套材质。大卡片（月历卡、这一页的分组）不做采样——面积一大，糊出来是一整片灰，边缘的轮廓光也被摊平了，所以它们仍走分层玻璃。"
+            footer = null
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
@@ -5704,7 +5671,12 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                         sample = true
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("今", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                Icons.Outlined.CalendarMonth,
+                                contentDescription = null,
+                                tint = Blue,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                     GlassPanel(
@@ -5746,8 +5718,8 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                                         .size(26.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (i == 0) Amber.copy(alpha = 0.22f)
-                                            else Color.White.copy(alpha = 0.10f)
+                                            if (i == 0) Amber.copy(alpha = 0.28f)
+                                            else Color.White.copy(alpha = 0.18f)
                                         )
                                 )
                             }
@@ -5758,19 +5730,14 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
         }
 
         // 液态玻璃的光学参数：采样从背景图层真取像素，通透度决定染色多淡，强度管边缘光学
-        IosSection(
-            header = "液态玻璃",
-            footer = "采样质量决定玻璃里看到的背景糊到什么程度：关掉就是纯染色（最省电），清晰最厚。通透度越高、染色越淡；强度管大卡片边缘的白 rim 和那圈彩虹的浓度。只在「液态玻璃」外观下生效。"
-        ) {
-            GlassSample.values().forEachIndexed { i, sm ->
-                IosRow(
-                    label = sm.cn,
-                    value = sm.note,
-                    valueColor = if (sm.key == settings.glassSample) Blue else TextDim,
-                    onClick = { onSettings(settings.copy(glassSample = sm.key)) },
-                    last = i == GlassSample.values().lastIndex
-                )
-            }
+        IosSection(header = "液态玻璃") {
+            IosSelectRow(
+                label = "采样质量",
+                value = settings.glassSample,
+                options = GlassSample.values().map { it.key to it.cn },
+                onPick = { onSettings(settings.copy(glassSample = it)) },
+                last = true
+            )
         }
         IosSection(header = "玻璃手感") {
             IosSliderRow(
@@ -5790,34 +5757,14 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
             )
         }
 
-        IosSection(
-            header = "深浅",
-            footer = "「自动」跟随系统的深色 / 浅色；浅色是白玻璃，深色是降过白的深玻璃。"
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IosIconBadge(Icons.Outlined.Palette, Amber)
-                Spacer(Modifier.width(12.dp))
-                Text("主题", color = TextMain, style = IosType.body)
-                Spacer(Modifier.weight(1f))
-                IosSegmented(
-                    options = listOf("auto" to "自动", "light" to "浅色", "dark" to "深色"),
-                    selected = settings.themeMode,
-                    modifier = Modifier.width(180.dp)
-                ) { onSettings(settings.copy(themeMode = it)) }
-            }
-            IosDivider(16.dp)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (dark) "现在是深色" else "现在是浅色",
-                    color = TextDim, style = IosType.caption
-                )
-            }
+        IosSection(header = "深浅") {
+            IosSelectRow(
+                label = "深色模式",
+                value = settings.themeMode,
+                options = listOf("auto" to "自动", "light" to "浅色", "dark" to "深色"),
+                onPick = { onSettings(settings.copy(themeMode = it)) },
+                last = true
+            )
         }
 
         IosSection(header = "主题色", footer = "选一个颜色，图标、按钮、选中态、日历今天的圆点都跟着换；深色下自动挑配好的夜间色。") {
@@ -6798,7 +6745,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "106", last = true)
+            IosRow("构建号", "107", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6915,7 +6862,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "106", last = true)
+            IosRow("构建号", "107", last = true)
         }
 
         IosSection(
