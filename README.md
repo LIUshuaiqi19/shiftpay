@@ -1,6 +1,6 @@
 # 记班了 · ShiftPay
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff.svg)](https://kotlinlang.org)
 [![Release](https://img.shields.io/github/v/release/LIUshuaiqi19/shiftpay)](https://github.com/LIUshuaiqi19/shiftpay/releases/latest)
@@ -99,7 +99,25 @@ app/src/main/java/com/shuaiqi/shiftpay/
 
 ## 许可证
 
-[MIT](LICENSE)。随便用、随便改，后果自己担。
+[PolyForm Noncommercial License 1.0.0](LICENSE) —— **源码开放，但不是开源许可**，禁止商业使用。
+
+**可以**
+
+- 自己装着用、装给家人朋友用
+- 读代码、学习、fork、改、自己编译
+- 学校、慈善机构、公立研究机构、公立医疗/安全机构、环保组织、政府机构内部使用（不论经费来源）
+- 在非商业项目里引用或参考
+
+**不可以**
+
+- 上架应用商店、卖出、随硬件捆绑销售
+- 接进任何收费产品、订阅服务、SaaS
+- 公司内部经营使用（含试用、评估后投入生产）
+- 拿它做培训课程、付费社群、咨询交付的交付物
+
+商业授权单独谈：`2936656278@qq.com`。
+
+分发时（包括改过的版本）必须原样带上 `LICENSE` 和开头那行 `Required Notice`。
 
 ## 免责
 
