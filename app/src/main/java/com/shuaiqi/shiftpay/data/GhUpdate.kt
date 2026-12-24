@@ -44,51 +44,90 @@ object GhUpdate {
         return false
     }
 
+    private const val PAGE = "https://github.com/$OWNER/$REPO"
+
     /**
-     * 取最新 release。仓库还没配好、断网、被墙、GitHub 限流都返回 null，
-     * 调用方按「查不到」处理，不弹错误页。
+     * 取最新版本。
+     *
+     * 先走网页 `/releases/latest` 的 302：`Location` 里就带着最新 tag，**不吃 API 配额**。
+     * 匿名调 api.github.com 是每个 IP 每小时 60 次，国内运营商出口常常是成百上千人
+     * 共用一个 IP，随随便便就被打满——那时 App 里会一直显示「连不上」，
+     * 但网页这条路基本不会限。拿不到再退回去问 API。
+     *
+     * 断网、被墙、仓库没建、还没发过 release：一律返回 null，页面按「查不到」处理。
      */
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
         if (OWNER.isBlank()) return@withContext null
-        runCatching {
-            val conn = (URL("https://api.github.com/repos/$OWNER/$REPO/releases/latest")
-                .openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "jibanle-android")
-            }
-            try {
-                if (conn.responseCode != 200) return@runCatching null
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val o = JSONObject(body)
-                val assets = o.optJSONArray("assets")
-                var apkUrl = ""
-                var size = 0L
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.optJSONObject(i) ?: continue
-                        val name = a.optString("name")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = a.optString("browser_download_url")
-                            size = a.optLong("size")
-                            break
-                        }
+        runCatching { byRedirect() }.getOrNull()
+            ?: runCatching { byApi() }.getOrNull()
+    }
+
+    /** 网页 302：Location 形如 /LIUshuaiqi19/shiftpay/releases/tag/v2.85 */
+    private fun byRedirect(): Release? {
+        val conn = (URL("$PAGE/releases/latest").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", "jibanle-android")
+        }
+        return try {
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location").orEmpty()
+            if (code !in 300..399 || loc.isBlank()) return null
+            val tag = loc.substringAfterLast("/releases/tag/", "").trim()
+            if (tag.isBlank()) return null
+            Release(
+                tag = tag,
+                version = tag.trimStart('v', 'V'),
+                notes = "",
+                // 资产名固定成 jibanle-<tag>.apk（发版脚本按这个命名）
+                apkUrl = "$PAGE/releases/download/$tag/jibanle-$tag.apk",
+                pageUrl = "$PAGE/releases/tag/$tag",
+                sizeBytes = 0L
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 退路：问 API，能拿到准确的文件名和体积 */
+    private fun byApi(): Release? {
+        val conn = (URL("https://api.github.com/repos/$OWNER/$REPO/releases/latest")
+            .openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "jibanle-android")
+        }
+        return try {
+            if (conn.responseCode != 200) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val o = JSONObject(body)
+            val assets = o.optJSONArray("assets")
+            var apkUrl = ""
+            var size = 0L
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val a = assets.optJSONObject(i) ?: continue
+                    if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = a.optString("browser_download_url")
+                        size = a.optLong("size")
+                        break
                     }
                 }
-                val tag = o.optString("tag_name", "")
-                Release(
-                    tag = tag,
-                    version = tag.trimStart('v', 'V'),
-                    notes = o.optString("body", ""),
-                    apkUrl = apkUrl,
-                    pageUrl = o.optString("html_url", ""),
-                    sizeBytes = size
-                )
-            } finally {
-                conn.disconnect()
             }
-        }.getOrNull()
+            val tag = o.optString("tag_name", "")
+            Release(
+                tag = tag,
+                version = tag.trimStart('v', 'V'),
+                notes = o.optString("body", ""),
+                apkUrl = apkUrl,
+                pageUrl = o.optString("html_url", ""),
+                sizeBytes = size
+            )
+        } finally {
+            conn.disconnect()
+        }
     }
 }
