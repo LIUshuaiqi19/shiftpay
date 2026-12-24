@@ -92,9 +92,16 @@ val LEAVE_PAID = Color(0xFF7C5CD6)
 /** 不计薪假：陶土色（事假 / 病假） */
 val LEAVE_UNPAID = Color(0xFFB27A5C)
 
-private val DATE_BOX = 26.dp
-private val DATE_GAP = 2.dp
-private val BLOCK_H = 32.dp
+/**
+ * 一格的高度。
+ *
+ * 以前是「日期一行 + 色块一块」上下两段（26 + 2 + 32 = 60dp 才放一天），
+ * 六行就吃掉半屏，首页五行排下来小屏直接装不下。现在日期写进色块里，
+ * 一格只有一块的高度：上面日期、下面班次名。
+ */
+private val CELL_H = 39.dp
+
+/** 节日段下面那条双红线要占的高度（没有节日的格子留白，保证每行一样高） */
 private val UNDER_H = 3.dp
 
 /**
@@ -265,7 +272,7 @@ fun MonthCalendar(
     }
 }
 
-private val ROW_H = CELL_PAD_V * 2 + DATE_BOX + DATE_GAP + BLOCK_H + 2.dp + UNDER_H + 12.dp
+private val ROW_H = CELL_PAD_V * 2 + CELL_H + 2.dp + UNDER_H + 4.dp
 
 /** 月历表头（一二三四五六日）那一行的高度：12sp 字行高 + 7dp 下留白 */
 private val MONTH_HEAD_H = 25.dp
@@ -275,6 +282,7 @@ private val MONTH_LEGEND_H = 16.dp
 
 /**
  * 月历卡（玻璃卡内：上下 12dp 内边距 + 表头 + 固定 6 行网格 + 图例）的固定高度。
+ * 一格 52dp（39 的色块 + 上下留白 + 节日红线），六行 330dp，比「日期 + 色块」两段式少一半。
  *
  * 首页第 3 行按它定高：翻月时卡片不跳、第 4/5 行也不会被挤上去。
  * 节假日列表已经挪到第 4 行（原本在卡里，条目多少会让卡高天天变）。
@@ -282,13 +290,16 @@ private val MONTH_LEGEND_H = 16.dp
 val MONTH_CARD_H: Dp = 12.dp + MONTH_HEAD_H + (ROW_H + 3.dp) * MONTH_ROWS + 8.dp + MONTH_LEGEND_H + 12.dp
 
 /** 自绘用的常量：样式和「1」~「31」都不在 draw 里现场 new，省掉每帧 40+ 次分配 */
-private val ST_DATE = TextStyle(fontSize = 14.5.sp)
-private val ST_DATE_BOLD = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-private val ST_LABEL_12 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+// 日期现在写在色块里，字号跟着降一档：一格 39dp 要塞「日期 + 班次名」两行
+private val ST_DATE = TextStyle(fontSize = 13.sp)
+private val ST_DATE_BOLD = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+private val ST_LABEL_12 = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
 private val ST_LABEL_10 = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
 private val ST_LABEL_9 = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
 private val ST_FACTOR = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold)
 private val ST_OT = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+/** 色块里的加班小时数：块宽只有 45dp，得比外面小一号 */
+private val ST_OT_SMALL = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.Medium)
 private val DAY_TXT = Array(32) { if (it == 0) "" else it.toString() }
 
 /**
@@ -356,10 +367,10 @@ private fun CanvasGrid(
         val rh = (ROW_H + rowGap).toPx()
         val padV = CELL_PAD_V.toPx()
         val padH = CELL_PAD_H.toPx()
-        val dateBox = DATE_BOX.toPx()
-        val dateGap = DATE_GAP.toPx()
-        val blockH = BLOCK_H.toPx()
-        val underH = UNDER_H.toPx()
+        val cellH = CELL_H.toPx()
+        val ink = p.text
+        val edge = 4.dp.toPx()      // 块内文字离左右边的距离
+        val rowPad = 2.5.dp.toPx()
 
         for (r in 0 until rows) {
             for (c in 0..6) {
@@ -373,87 +384,153 @@ private fun CanvasGrid(
 
                 val left = c * cw
                 val top = r * rh
+                // 节日段要连成一片：段内格子不留左右缝，段首段尾才收圆角
                 val inset = if (inFest) 0f else padH
                 val blockLeft = left + inset
                 val blockRight = left + cw - inset
-                val blockTop = top + padV + dateBox + dateGap
+                val blockTop = top + padV
                 val isHoliday = type == DayType.HOLIDAY
 
-                if (!bare) {
-                // 色块：节日段首尾只在外侧收圆角
-                val radL = if (inFest && meta.segStart[r][c]) 8.dp.toPx() else 0f
-                val radR = if (inFest && meta.segEnd[r][c]) 8.dp.toPx() else 0f
                 val leaveCode = rec?.leave.orEmpty()
                 val leaveRule = if (leaveCode.isEmpty()) null else leaves.firstOrNull { it.code == leaveCode }
-                val blockColor = when {
-                    leaveRule != null && leaveRule.paid -> LEAVE_PAID
-                    leaveRule != null -> LEAVE_UNPAID
-                    shift != null -> shiftColor(shift)
-                    else -> emptyFill
+                val label = when {
+                    leaveRule != null -> leaveRule.name
+                    meta.festName[d] != null -> meta.festName[d]
+                    shift != null -> shift.cn
+                    else -> null
                 }
-                if (radL == radR) {
-                    // 绝大多数格子四角一样：直接画圆角矩形，不用每帧新建 Path
-                    drawRoundRect(
-                        color = blockColor,
-                        topLeft = Offset(blockLeft, blockTop),
-                        size = Size(blockRight - blockLeft, blockH),
-                        cornerRadius = CornerRadius(radL, radL)
-                    )
-                } else {
-                    drawPath(
-                        path = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    Rect(blockLeft, blockTop, blockRight, blockTop + blockH),
-                                    topLeft = CornerRadius(radL, radL),
-                                    topRight = CornerRadius(radR, radR),
-                                    bottomRight = CornerRadius(radR, radR),
-                                    bottomLeft = CornerRadius(radL, radL)
-                                )
-                            )
-                        },
-                        color = blockColor
-                    )
+                // 只有真排了班 / 记了假才有底色；别的日子不铺淡块，日期自己占满这一格
+                val hasBlock = !bare && (shift != null || leaveRule != null)
+
+                val dayColor = when {
+                    today == date -> todayInk
+                    isHoliday -> holidayInk
+                    // 按模式判断「哪天算周末」：单休/大小周里周六是上班日，不能跟着变蓝
+                    (date.dayOfWeek.value - 1) in dimWeekend -> weekendInk
+                    type == DayType.WORK -> workInk
+                    else -> restInk
                 }
 
-                // 色块里的字：假期名 > 节日名 > 班次 > 自签到的加号
+                if (hasBlock) {
+                    val blockColor = when {
+                        leaveRule != null && leaveRule.paid -> LEAVE_PAID
+                        leaveRule != null -> LEAVE_UNPAID
+                        shift != null -> shiftColor(shift)
+                        else -> emptyFill
+                    }
+                    val radL = if (inFest && meta.segStart[r][c]) 8.dp.toPx() else if (inFest) 0f else 9.dp.toPx()
+                    val radR = if (inFest && meta.segEnd[r][c]) 8.dp.toPx() else if (inFest) 0f else 9.dp.toPx()
+                    if (radL == radR) {
+                        drawRoundRect(
+                            color = blockColor,
+                            topLeft = Offset(blockLeft, blockTop),
+                            size = Size(blockRight - blockLeft, cellH),
+                            cornerRadius = CornerRadius(radL, radL)
+                        )
+                    } else {
+                        drawPath(
+                            path = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        Rect(blockLeft, blockTop, blockRight, blockTop + cellH),
+                                        topLeft = CornerRadius(radL, radL),
+                                        topRight = CornerRadius(radR, radR),
+                                        bottomRight = CornerRadius(radR, radR),
+                                        bottomLeft = CornerRadius(radL, radL)
+                                    )
+                                )
+                            },
+                            color = blockColor
+                        )
+                    }
+                }
+
+                // 块内文字颜色：有底就走 blockText（白或深），没底就用日期色
                 val blockInk = when {
+                    !hasBlock -> null
                     leaveRule != null && leaveRule.paid -> blockText(LEAVE_PAID)
                     leaveRule != null -> blockText(LEAVE_UNPAID)
                     shift != null -> blockText(shiftColor(shift))
                     else -> ink
                 }
-                val label = when {
-                    leaveRule != null -> leaveRule.name
-                    meta.festName[d] != null -> meta.festName[d]
-                    shift != null -> shift.cn
-                    manualOnly -> "＋"
-                    else -> null
+                val dateInk = blockInk ?: dayColor
+
+                // 日期：有底色时写进块内左上角，没底色就垂直居中占满这一格
+                val dt = measurer.measure(
+                    text = DAY_TXT[d],
+                    style = if (today == date || isHoliday) ST_DATE_BOLD else ST_DATE,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip
+                )
+                val dateY = if (hasBlock && label != null) blockTop + rowPad
+                else blockTop + (cellH - dt.size.height) / 2f
+                drawText(
+                    textLayoutResult = dt,
+                    color = dateInk,
+                    topLeft = Offset(blockLeft + edge, dateY)
+                )
+
+                // 今天：日期底下一根短下划线（以前在日期行下面，现在跟着日期走）
+                if (today == date) {
+                    val w = cw * TODAY_UNDER_RATIO
+                    val y = dateY + dt.size.height - 0.5.dp.toPx()
+                    drawLine(
+                        color = if (hasBlock) dateInk else todayInk,
+                        start = Offset(blockLeft + (cw - w) / 2f - padH, y),
+                        end = Offset(blockLeft + (cw + w) / 2f - padH, y),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
                 }
+
+                // 加班：跟日期同一行的右端，小字。色块再窄也放得下「3.5h」
+                val ot = rec?.ot ?: 0.0
+                if (!bare && showOt && ot > 0) {
+                    val tl = measurer.measure(
+                        text = trim1(ot) + "h",
+                        style = ST_OT_SMALL,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip
+                    )
+                    drawText(
+                        textLayoutResult = tl,
+                        color = if (hasBlock) dateInk.copy(alpha = 0.92f) else amber,
+                        topLeft = Offset(
+                            blockRight - tl.size.width - 3.dp.toPx(),
+                            blockTop + rowPad + 1.dp.toPx()
+                        )
+                    )
+                }
+
+                // 第二行：班次名 / 假期名 / 节日名，居中
                 if (label != null) {
                     val labelStyle = when {
                         shift != null && leaveRule == null && meta.festName[d] == null -> ST_LABEL_12
                         label.length >= 3 -> ST_LABEL_9
                         else -> ST_LABEL_10
                     }
-                    val color = if (label == "＋" && shift == null) dimInk else blockInk
                     val tl = measurer.measure(
                         text = label,
                         style = labelStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Clip
                     )
+                    val color = when {
+                        blockInk != null -> blockInk
+                        meta.festName[d] != null -> holidayInk
+                        else -> dimInk
+                    }
                     drawText(
                         textLayoutResult = tl,
                         color = color,
                         topLeft = Offset(
                             blockLeft + (blockRight - blockLeft - tl.size.width) / 2f,
-                            blockTop + (blockH - tl.size.height) / 2f
+                            blockTop + cellH - tl.size.height - rowPad
                         )
                     )
                 }
 
-                // 2 倍 / 3 倍角标
+                // 2 倍 / 3 倍角标：放在第二行最右，跟班次名不抢第一行的位置
                 val factor = when {
                     leaveRule != null -> null
                     isHoliday -> "3"
@@ -469,53 +546,17 @@ private fun CanvasGrid(
                     )
                     drawText(
                         textLayoutResult = tl,
-                        color = blockInk.copy(alpha = 0.75f),
+                        color = (blockInk ?: dimInk).copy(alpha = 0.8f),
                         topLeft = Offset(
                             blockRight - tl.size.width - 2.5.dp.toPx(),
-                            blockTop + 0.5.dp.toPx()
+                            blockTop + cellH - tl.size.height - rowPad - 0.5.dp.toPx()
                         )
-                    )
-                }
-
-                }
-                // 日期数字
-                val dayColor = when {
-                    today == date -> todayInk
-                    isHoliday -> holidayInk
-                    // 按模式判断「哪天算周末」：单休/大小周里周六是上班日，不能跟着变蓝
-                    (date.dayOfWeek.value - 1) in dimWeekend -> weekendInk
-                    type == DayType.WORK -> workInk
-                    else -> restInk
-                }
-                val dt = measurer.measure(
-                    text = DAY_TXT[d],
-                    style = if (today == date || isHoliday) ST_DATE_BOLD else ST_DATE,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip
-                )
-                drawText(
-                    textLayoutResult = dt,
-                    color = dayColor,
-                    topLeft = Offset(
-                        left + (cw - dt.size.width) / 2f,
-                        top + padV + (dateBox - dt.size.height) / 2f
-                    )
-                )
-                // 今天：数字底下一根短下划线，不铺色块
-                if (today == date) {
-                    val w = cw * TODAY_UNDER_RATIO
-                    drawLine(
-                        color = todayInk,
-                        start = Offset(left + (cw - w) / 2f, top + padV + dateBox - 1.5.dp.toPx()),
-                        end = Offset(left + (cw + w) / 2f, top + padV + dateBox - 1.5.dp.toPx()),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round
                     )
                 }
 
                 // 节日段下面那条双红线
                 if (inFest) {
-                    val y = blockTop + blockH + 2.dp.toPx()
+                    val y = blockTop + cellH + 1.5.dp.toPx()
                     val h = 1.dp.toPx()
                     val rad = CornerRadius(h / 2f, h / 2f)
                     drawRoundRect(
@@ -529,25 +570,6 @@ private fun CanvasGrid(
                         topLeft = Offset(blockLeft, y + 2.dp.toPx()),
                         size = Size(blockRight - blockLeft, h),
                         cornerRadius = rad
-                    )
-                }
-
-                // 加班时长
-                val ot = rec?.ot ?: 0.0
-                if (!bare && showOt && ot > 0) {
-                    val tl = measurer.measure(
-                        text = "＋${trim1(ot)}h",
-                        style = ST_OT,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip
-                    )
-                    drawText(
-                        textLayoutResult = tl,
-                        color = amber,
-                        topLeft = Offset(
-                            left + (cw - tl.size.width) / 2f,
-                            blockTop + blockH + 2.dp.toPx() + underH
-                        )
                     )
                 }
             }

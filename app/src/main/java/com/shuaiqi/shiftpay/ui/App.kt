@@ -146,6 +146,7 @@ import com.shuaiqi.shiftpay.data.defaultSocial
 import com.shuaiqi.shiftpay.data.LeaveRule
 import com.shuaiqi.shiftpay.data.defaultLeaves
 import com.shuaiqi.shiftpay.data.DayType
+import com.shuaiqi.shiftpay.data.GhUpdate
 import com.shuaiqi.shiftpay.data.HolidaySync
 import com.shuaiqi.shiftpay.data.Lunar
 import com.shuaiqi.shiftpay.data.Settings
@@ -170,6 +171,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAB_COUNT = 4
+
+/** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
+private const val APP_VERSION = "2.85"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2229,8 +2233,6 @@ private fun CalendarTab(
         Column(modifier = Modifier.fillMaxSize()) {
         // 第 1 行：功能按钮（人名 / 年 / 今 / ⋯）
         MonthActions(
-            person = person,
-            onPickPerson = onPickPerson,
             onYear = { shownYear = ymNow.year; onYearView(true) },
             onToday = {
                 val t = YearMonth.now()
@@ -2460,15 +2462,13 @@ private fun YearBlock(
 }
 
 /**
- * 首页第 1 行：功能按钮区。人名放左，年视图 / 今天 / 更多收在右侧。
+ * 首页第 1 行：功能按钮区。
  *
- * 原来这一排只有一个「⋯」，翻年到左边、人名塞在标题底下，一块地方挤了两套东西。
- * 拆成两行以后：按钮都在这一行，年月只在下边那一行管左右翻。
+ * 人名不再挂在这（换人改从「我的」里点卡片），这一行只留三颗圆钮：
+ * 年视图、回到今天、更多。三颗都是同一套圆形玻璃，跟返回箭头、年视图顶栏一个样。
  */
 @Composable
 private fun MonthActions(
-    person: String,
-    onPickPerson: () -> Unit,
     onYear: () -> Unit,
     onToday: () -> Unit,
     onMore: () -> Unit,
@@ -2483,25 +2483,37 @@ private fun MonthActions(
             .height(40.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (person.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled) { onPickPerson() }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(person, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                Spacer(Modifier.width(3.dp))
-                Text("▾", color = TextDim, fontSize = 11.sp)
+        // 左边空着给壁纸透气：原来这里是「人名 ▾」，换人挪去「我的」了
+        Spacer(Modifier.weight(1f))
+        GlassRoundIcon(
+            size = 36.dp,
+            tint = p.text,
+            icon = Icons.Outlined.CalendarMonth,
+            enabled = enabled,
+            onClick = onYear
+        )
+        Spacer(Modifier.width(8.dp))
+        // 「今」：一颗圆玻璃加一个字，跟年视图里那颗悬浮的「今」是同一个长相
+        GlassPanel(
+            radius = 18,
+            refraction = false,
+            elevation = 6,
+            circle = true,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(enabled = enabled) { onToday() }
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "今",
+                    color = if (enabled) p.blue else p.blue.copy(alpha = 0.4f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
-        Spacer(Modifier.weight(1f))
-        PillButton("年", enabled) { onYear() }
         Spacer(Modifier.width(8.dp))
-        PillButton("今", enabled) { onToday() }
-        Spacer(Modifier.width(8.dp))
-        // 本月操作都收在这颗按钮里：导入 / 自动全勤 / 按模板重排
         GlassRoundIcon(
             size = 36.dp,
             tint = p.text,
@@ -2509,47 +2521,6 @@ private fun MonthActions(
             enabled = enabled,
             onClick = onMore
         )
-    }
-}
-
-/** 玻璃小胶囊按钮：一行字，圆角 18，按下去自己缩一点 */
-@Composable
-private fun PillButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    var press by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (press) 0.94f else 1f, spring(0.6f, 900f), label = "pill")
-    GlassPanel(
-        radius = 18,
-        refraction = false,
-        elevation = 6,
-        modifier = Modifier
-            .height(34.dp)
-            .graphicsLayer { scaleX = sc; scaleY = sc }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    press = true
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        if (e.changes.none { it.pressed }) break
-                    }
-                    press = false
-                    onClick()
-                }
-            }
-    ) {
-        Box(
-            Modifier.fillMaxSize().padding(horizontal = 13.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text,
-                color = if (enabled) p.text else p.text.copy(alpha = 0.4f),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
     }
 }
 
@@ -3961,7 +3932,7 @@ private fun MeTab(
         IosSection(header = "关于") {
             IosRow(
                 "版本",
-                value = "2.84",
+                value = APP_VERSION,
                 chevron = true,
                 leading = { IosIconBadge(Icons.Outlined.Restore, TextDim) },
                 dividerInset = 56.dp,
@@ -6573,8 +6544,8 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
 
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
-            IosRow("版本", "2.84")
-            IosRow("构建号", "95", last = true)
+            IosRow("版本", APP_VERSION)
+            IosRow("构建号", "96", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6649,27 +6620,105 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
  * 仓库还没上传，写一个会联网检查的按钮等于骗人。等 Releases 建好，
  * 这里换成一次 GET + 版本号比较，按钮就真能用了。
  */
+/**
+ * 更新页：进页面自动问一次 GitHub Releases，也能手动重查。
+ *
+ * 仓库地址是写死在 `GhUpdate` 里的：这是个只认自己仓库的工具，
+ * 做成可配置反而多出一堆「填错了地址」的问题。
+ */
 @Composable
 private fun SubUpdate(onBack: () -> Unit) {
-    var tip by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var release by remember { mutableStateOf<GhUpdate.Release?>(null) }
+    var failed by remember { mutableStateOf(false) }
+
+    fun openUrl(url: String) {
+        if (url.isBlank()) return
+        runCatching {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }
+    }
+
+    fun check() {
+        if (busy) return
+        busy = true
+        failed = false
+        scope.launch {
+            val r = GhUpdate.latest()
+            release = r
+            failed = r == null
+            busy = false
+        }
+    }
+    LaunchedEffect(Unit) { check() }
+
+    val hasNew = release != null && GhUpdate.newer(release!!.version, APP_VERSION)
+
     SubPage("更新", onBack) {
         IosSection(
             header = "当前装的是",
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
-            IosRow("版本", "2.84")
-            IosRow("构建号", "95", last = true)
+            IosRow("版本", APP_VERSION)
+            IosRow("构建号", "96", last = true)
+        }
+
+        IosSection(
+            header = "线上最新",
+            footer = "查一次 GitHub 的公开接口：不登录、不带账号信息，请求里只有 App 自己的名字。"
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                when {
+                    busy -> Text("正在问 GitHub…", color = TextDim, style = IosType.footnote)
+                    failed -> Text(
+                        "连不上 GitHub（网络被挡或刚发版还没同步）。刷新一下再试，或者按下面的手动步骤装。",
+                        color = TextDim, style = IosType.footnote
+                    )
+                    release == null -> Text("还没有发布过版本。", color = TextDim, style = IosType.footnote)
+                    hasNew -> {
+                        Text(
+                            "有新版：${release!!.tag}",
+                            color = Blue, style = IosType.body
+                        )
+                        if (release!!.sizeBytes > 0) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "安装包 ${String.format("%.2f", release!!.sizeBytes / 1024.0 / 1024.0)} MB · 换签同包，直接覆盖",
+                                color = TextDim, style = IosType.caption2
+                            )
+                        }
+                    }
+                    else -> Text("已是最新（${release!!.tag}）", color = Green, style = IosType.body)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    IosButton(
+                        if (busy) "查询中" else "检查更新",
+                        IosButtonStyle.Gray,
+                        Modifier.weight(1f),
+                        enabled = !busy
+                    ) { check() }
+                    if (hasNew) {
+                        Spacer(Modifier.width(10.dp))
+                        IosButton("下载 ${release!!.tag}", IosButtonStyle.Filled, Modifier.weight(1f)) {
+                            openUrl(release!!.apkUrl.ifBlank { release!!.pageUrl })
+                        }
+                    }
+                }
+            }
         }
 
         IosSection(
             header = "怎么装新版",
-            footer = "新版都以 APK 挂在 GitHub Releases 上，一个版本一个包，不带源码压缩包。"
+            footer = "新版都以 APK 挂在 GitHub Releases 上，一个版本一个包。"
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 listOf(
-                    "打开仓库的 Releases 页面（手机浏览器也行）",
-                    "下最新那版的 app-release.apk，体积约 2MB 的那个",
-                    "点开安装，系统提示「未知来源」就临时允许一次",
+                    "上面那个「下载」会打开浏览器，下完点开安装",
+                    "系统提示「未知来源」就临时允许一次",
+                    "覆盖安装，别先卸载（卸载等于清数据）",
                     "装完打开 → 我的 → 版本，版本号变了就说明装上了"
                 ).forEachIndexed { i, line ->
                     Row(Modifier.fillMaxWidth()) {
@@ -6681,18 +6730,6 @@ private fun SubUpdate(onBack: () -> Unit) {
                         Text(line, color = TextMain, style = IosType.footnote)
                     }
                     if (i < 3) Spacer(Modifier.height(8.dp))
-                }
-            }
-        }
-
-        IosSection(header = "自动检查", footer = "现在还没接：仓库没建，检查也没东西可查。接上以后这里会显示「有新版 / 已是最新」。") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                IosButton("检查更新", IosButtonStyle.Filled, Modifier.fillMaxWidth()) {
-                    tip = "仓库还没上传，先手动装包；页面接好后这里就能直接查"
-                }
-                if (tip != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(tip!!, color = TextDim, style = IosType.caption2)
                 }
             }
         }
