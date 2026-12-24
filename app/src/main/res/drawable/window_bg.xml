@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 点图标到 Compose 上屏之间，系统画的就是这张：浅色背景下的一层很淡的蓝，
+     和开屏页的渐变起手式一致，看不出来换过画面 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#EAF2FD"
+                android:centerColor="#F2F6FB"
+                android:endColor="#F7FAFE"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

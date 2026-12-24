@@ -1,0 +1,12 @@
+# 构建产物与本地环境，不进仓库
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# 签名文件永远不要提交
+*.jks
+*.keystore
+keystore.properties

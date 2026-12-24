@@ -1,0 +1,224 @@
+{
+ "year": 2024,
+ "source": [
+  "chinese-days (国务院办公厅历年放假通知整理)"
+ ],
+ "days": [
+  {
+   "name": "元旦",
+   "date": "2024-01-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2024-02-04",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-10",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-11",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-12",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-13",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-14",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-15",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-16",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2024-02-17",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2024-02-18",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2024-04-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2024-04-05",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "清明",
+   "date": "2024-04-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2024-04-07",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2024-04-28",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2024-05-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2024-05-02",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2024-05-03",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2024-05-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2024-05-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2024-05-11",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "端午",
+   "date": "2024-06-10",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2024-09-14",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2024-09-15",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2024-09-16",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2024-09-17",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2024-09-29",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2024-10-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2024-10-12",
+   "isOffDay": false,
+   "legal": false
+  }
+ ]
+}

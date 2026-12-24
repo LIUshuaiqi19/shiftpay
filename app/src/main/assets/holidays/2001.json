@@ -1,0 +1,188 @@
+{
+ "year": 2001,
+ "source": [
+  "holiday-calendar (国务院办公厅历年放假通知整理)"
+ ],
+ "days": [
+  {
+   "name": "元旦",
+   "date": "2000-12-30",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "元旦",
+   "date": "2000-12-31",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "元旦",
+   "date": "2001-01-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2001-01-20",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2001-01-21",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-24",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-25",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-26",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-27",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-28",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-29",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2001-01-30",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2001-04-28",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2001-04-29",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2001-05-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2001-09-29",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2001-09-30",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2001-10-07",
+   "isOffDay": true,
+   "legal": false
+  }
+ ]
+}

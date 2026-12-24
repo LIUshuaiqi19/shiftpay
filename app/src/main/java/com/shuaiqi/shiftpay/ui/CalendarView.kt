@@ -1,0 +1,809 @@
+package com.shuaiqi.shiftpay.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.composed
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
+import com.shuaiqi.shiftpay.data.Calendar
+import com.shuaiqi.shiftpay.data.DayRecord
+import com.shuaiqi.shiftpay.data.LeaveRule
+import com.shuaiqi.shiftpay.data.DayType
+import com.shuaiqi.shiftpay.data.Shift
+import java.time.LocalDate
+import java.time.YearMonth
+
+/**
+ * 班次色块颜色可以在「主题设置 → 班次色块」里改。
+ * 这里做成状态对象：日历、图例、班次管理都读它，改完自动重画。
+ */
+object ShiftTint {
+    var day by mutableStateOf(Color(0xFF0A84FF))
+    var mid by mutableStateOf(Color(0xFFFFD60A))
+    var night by mutableStateOf(Color(0xFF7B5B47))
+    var rest by mutableStateOf(Color(0xFF30D158))
+
+    fun apply(day: Long, mid: Long, night: Long, rest: Long) {
+        this.day = if (day == 0L) Color(0xFF0A84FF) else Color(day)
+        this.mid = if (mid == 0L) Color(0xFFFFD60A) else Color(mid)
+        this.night = if (night == 0L) Color(0xFF7B5B47) else Color(night)
+        this.rest = if (rest == 0L) Color(0xFF30D158) else Color(rest)
+    }
+}
+
+fun shiftColor(s: Shift): Color = when (s) {
+    Shift.DAY -> ShiftTint.day
+    Shift.MID -> ShiftTint.mid
+    Shift.NIGHT -> ShiftTint.night
+    Shift.REST -> ShiftTint.rest
+    else -> Color(0xFFFF453A)
+}
+
+/** 单元里的固定尺寸：色块撑满格宽、32dp 高，字放大到看得清班次名 */
+private val CELL_PAD_V = 2.dp
+private val CELL_PAD_H = 0.5.dp
+/** 计薪假：紫（年假 / 婚假 / 调休 / 出差） */
+val LEAVE_PAID = Color(0xFF7C5CD6)
+/** 不计薪假：陶土色（事假 / 病假） */
+val LEAVE_UNPAID = Color(0xFFB27A5C)
+
+private val DATE_BOX = 26.dp
+private val DATE_GAP = 2.dp
+private val BLOCK_H = 32.dp
+private val UNDER_H = 3.dp
+
+/**
+ * iOS 日历式月历。
+ * 节假日不再套外框，也不单独占一条名字槽：
+ * 节日当天的色块里直接写节日名（班次靠色块颜色区分），段下方压一条双红线把整段连起来。
+ */
+/**
+ * 一页月历的派生数据：42 个格子共用的东西一次算完。
+ *
+ * 以前每个格子自己算一遍 `Calendar.typeOf`（内部 `date.toString()` 再查三个 Set）
+ * 和节日归属（每个节日再扫一遍区间），一页 42 次、开屏要铺三页就是 126 次。
+ */
+private class MonthMeta(
+    val type: Array<DayType?>,
+    val festName: Array<String?>,
+    val inFest: BooleanArray,
+    val segStart: Array<BooleanArray>,
+    val segEnd: Array<BooleanArray>
+)
+
+/**
+ * 哪些星期几在淡色显示（「周末灰」）。
+ *
+ * 单休、大小周这些模式里周六是正常上班日，不能跟着变灰。
+ * 月历和年视图的小历必须共用这一条规则，否则会出现「月历里周六是黑的、年视图里是灰的」。
+ */
+fun dimWeekendOf(modeId: String): List<Int> =
+    if (modeId == "six_one" || modeId == "big_small") listOf(6) else listOf(5, 6)
+
+/**
+ * 每格前面空几格（周一起始）。月历和小历都必须走这里，别再各自算一遍。
+ * 返回值是「第 1 号前面有几个空格」，0..6。
+ */
+fun monthLead(ym: YearMonth): Int = ym.atDay(1).dayOfWeek.value - 1
+
+/**
+ * 一个月占几行。**固定 6 行**：两个视图同一天必须落在同一行，
+ * 短月底部留白而不是把块压矮（年视图靠固定高度才敢用 LazyColumn 直接滚）。
+ */
+const val MONTH_ROWS = 6
+
+/** 今天那根下划线：占格宽的比例（两个视图共用） */
+const val TODAY_UNDER_RATIO = 0.62f
+
+@Composable
+fun MonthCalendar(
+    ym: YearMonth,
+    records: Map<LocalDate, DayRecord>,
+    showOt: Boolean,
+    onPick: (LocalDate) -> Unit,
+    modeId: String = "cycle3",
+    leaves: List<LeaveRule> = emptyList(),
+    // 年视图打开时月历还叠在下面（alpha=0），要能真的点不到
+    enabled: Boolean = true,
+    // 冷月（常用范围以外）：只摆日期，不带班次色块、不带加班
+    bare: Boolean = false,
+    // 卡里还要不要带节假日清单：首页把它挪到第 4 行，卡片才能定高
+    festList: Boolean = true
+) {
+    val today = LocalDate.now()
+    val fests = remember(ym, Calendar.version) { Calendar.festsIn(ym) }
+
+    val leading = monthLead(ym)
+    val days = ym.lengthOfMonth()
+    // 固定 6 行：年视图的小历也是 6 行，两个视图同一天必须落在同一行同一列；
+    // 顺带解决左右翻月时卡片高度跳动（以前 4/5/6 行来回变，整块往下窜一格）
+    val rows = MONTH_ROWS
+    val dimWeekend = remember(modeId) { dimWeekendOf(modeId) }
+    val manualOnly = modeId == "self"
+
+    val meta = remember(ym, modeId, fests) {
+        val type = arrayOfNulls<DayType>(days + 1)
+        val festName = arrayOfNulls<String>(days + 1)
+        val inFest = BooleanArray(days + 1)
+        for (d in 1..days) {
+            val date = ym.atDay(d)
+            type[d] = Calendar.typeOf(date, modeId)
+            // 一天可能落在多个节日里：取列表里第一个，和以前 firstOrNull 一致
+            festName[d] = fests.firstOrNull { !date.isBefore(it.from) && !date.isAfter(it.to) }?.name
+            inFest[d] = fests.any { !date.isBefore(it.from) && !date.isAfter(it.to) }
+        }
+        // 段首段尾：每行里连续的节日日算一段，只给段头和段尾收圆角
+        val segStart = Array(rows) { BooleanArray(7) }
+        val segEnd = Array(rows) { BooleanArray(7) }
+        for (r in 0 until rows) {
+            var c = 0
+            while (c <= 6) {
+                val d = r * 7 + c - leading + 1
+                if (d in 1..days && inFest[d]) {
+                    var e = c
+                    while (e + 1 <= 6) {
+                        val d2 = r * 7 + (e + 1) - leading + 1
+                        if (d2 in 1..days && inFest[d2]) e++ else break
+                    }
+                    segStart[r][c] = true
+                    segEnd[r][e] = true
+                    c = e + 1
+                } else {
+                    c++
+                }
+            }
+        }
+        MonthMeta(type, festName, inFest, segStart, segEnd)
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp)) {
+            val headWeek = LocalPalette.current.blue.copy(alpha = 0.55f)
+            listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { i, w ->
+                Text(
+                    w,
+                    // 和年视图的小历统一：周末表头用主题色，其余用描边灰（以前这里是「更淡的灰」）
+                    color = if (i in dimWeekend) headWeek else TextDim,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        CanvasGrid(
+            ym = ym, meta = meta, records = records, leaves = leaves,
+            showOt = showOt, manualOnly = manualOnly, enabled = enabled, onPick = onPick,
+            bare = bare, dimWeekend = dimWeekend
+        )
+
+        if (!festList) {
+            // 首页把节假日挪到第 4 行了，这里什么都不画
+        } else if (fests.isEmpty() && ym.year < com.shuaiqi.shiftpay.data.CalendarRange.HOLIDAY_FROM) {
+            // 时间窗往前放到 40 年，但放假安排只有 2000 年起的那几份 JSON。
+            // 不写一句的话，这类年份看着像「节假日全丢了」
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "${ym.year} 年没有内置放假安排（" +
+                    "${com.shuaiqi.shiftpay.data.CalendarRange.HOLIDAY_FROM} 年起才有），周末按 2 倍算",
+                color = TextDim.copy(alpha = 0.7f),
+                fontSize = 11.sp,
+                maxLines = 2
+            )
+        }
+        if (festList && fests.isNotEmpty()) {
+            Spacer(Modifier.height(5.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                fests.forEach { f ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(Red))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "${f.from.monthValue}/${f.from.dayOfMonth}—${f.to.monthValue}/${f.to.dayOfMonth}  ${f.name}" +
+                                if (f.estimated) "（推定）" else "",
+                            color = TextDim, fontSize = 11.sp, maxLines = 1
+                        )
+                        if (f.legal.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "法定 " + f.legal.joinToString("、") { "${it.monthValue}/${it.dayOfMonth}" },
+                                color = Red.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val ROW_H = CELL_PAD_V * 2 + DATE_BOX + DATE_GAP + BLOCK_H + 2.dp + UNDER_H + 12.dp
+
+/** 月历表头（一二三四五六日）那一行的高度：12sp 字行高 + 7dp 下留白 */
+private val MONTH_HEAD_H = 25.dp
+
+/** 卡片底部那条图例（白/中/夜/休）的高度 */
+private val MONTH_LEGEND_H = 16.dp
+
+/**
+ * 月历卡（玻璃卡内：上下 12dp 内边距 + 表头 + 固定 6 行网格 + 图例）的固定高度。
+ *
+ * 首页第 3 行按它定高：翻月时卡片不跳、第 4/5 行也不会被挤上去。
+ * 节假日列表已经挪到第 4 行（原本在卡里，条目多少会让卡高天天变）。
+ */
+val MONTH_CARD_H: Dp = 12.dp + MONTH_HEAD_H + (ROW_H + 3.dp) * MONTH_ROWS + 8.dp + MONTH_LEGEND_H + 12.dp
+
+/** 自绘用的常量：样式和「1」~「31」都不在 draw 里现场 new，省掉每帧 40+ 次分配 */
+private val ST_DATE = TextStyle(fontSize = 14.5.sp)
+private val ST_DATE_BOLD = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+private val ST_LABEL_12 = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+private val ST_LABEL_10 = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+private val ST_LABEL_9 = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+private val ST_FACTOR = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+private val ST_OT = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+private val DAY_TXT = Array(32) { if (it == 0) "" else it.toString() }
+
+/**
+ * 自绘月历：整张网格一个 Canvas。
+ *
+ * 组合版一页是 42 个格子、约 300 个节点、100 段文字，冷启动第一次铺三页的时候
+ * 全都要过一遍 measure + 文字排版。这里把 42 格压成一次 draw：
+ *  - 文字用 TextMeasurer 排，内部有 LRU 缓存，1~31 这些日期数字跨月直接命中；
+ *  - 点击不再靠 42 个 clickable，而是一层 pointerInput 按格子算坐标（格子是自己画的，边界就是精确的）；
+ *  - 圆角色块、节日双红线、今天下划线全是 drawRoundRect / drawLine。
+ */
+@Composable
+private fun CanvasGrid(
+    ym: YearMonth,
+    meta: MonthMeta,
+    records: Map<LocalDate, DayRecord>,
+    leaves: List<LeaveRule>,
+    showOt: Boolean,
+    manualOnly: Boolean,
+    enabled: Boolean,
+    onPick: (LocalDate) -> Unit,
+    bare: Boolean = false,
+    dimWeekend: List<Int> = listOf(5, 6)
+) {
+    val today = LocalDate.now()
+    val p = LocalPalette.current
+    val red = Red
+    val measurer = rememberTextMeasurer(cacheSize = 512)
+    val leading = monthLead(ym)
+    val days = ym.lengthOfMonth()
+    // 这条是「固定 6 行」真正生效的地方：高度、命中区、循环边界全看它。
+    // 之前只改了外层常量，这里还按实际周数算，所以月历高度仍然是 4—6 行在跳
+    val rows = MONTH_ROWS
+    val rowGap = 3.dp
+    val totalH = (ROW_H + rowGap) * rows
+
+    val ink = p.text
+    val dimInk = p.text.copy(alpha = 0.26f)
+    val holidayInk = red
+    val todayInk = p.blue
+    val weekendInk = p.blue
+    val workInk = TextMain
+    val restInk = TextDim
+    val emptyFill = p.fill.copy(alpha = if (p.dark) 0.45f else 0.7f)
+    val amber = Amber
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(totalH)
+            // 一格一个命中区，直接按坐标反算行列；格子是这里画的，边界不会错
+            .pointerInput(ym, days, leading, rows, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { off ->
+                    val cw = size.width / 7f
+                    val rh = (ROW_H + rowGap).toPx()
+                    val c = (off.x / cw).toInt().coerceIn(0, 6)
+                    val r = (off.y / rh).toInt().coerceIn(0, rows - 1)
+                    val d = r * 7 + c - leading + 1
+                    if (d in 1..days) onPick(ym.atDay(d))
+                }
+            }
+    ) {
+        val cw = size.width / 7f
+        val rh = (ROW_H + rowGap).toPx()
+        val padV = CELL_PAD_V.toPx()
+        val padH = CELL_PAD_H.toPx()
+        val dateBox = DATE_BOX.toPx()
+        val dateGap = DATE_GAP.toPx()
+        val blockH = BLOCK_H.toPx()
+        val underH = UNDER_H.toPx()
+
+        for (r in 0 until rows) {
+            for (c in 0..6) {
+                val d = r * 7 + c - leading + 1
+                if (d !in 1..days) continue
+                val date = ym.atDay(d)
+                val rec = records[date]
+                val type = meta.type[d] ?: DayType.WORK
+                val inFest = meta.inFest[d]
+                val shift = rec?.shift
+
+                val left = c * cw
+                val top = r * rh
+                val inset = if (inFest) 0f else padH
+                val blockLeft = left + inset
+                val blockRight = left + cw - inset
+                val blockTop = top + padV + dateBox + dateGap
+                val isHoliday = type == DayType.HOLIDAY
+
+                if (!bare) {
+                // 色块：节日段首尾只在外侧收圆角
+                val radL = if (inFest && meta.segStart[r][c]) 8.dp.toPx() else 0f
+                val radR = if (inFest && meta.segEnd[r][c]) 8.dp.toPx() else 0f
+                val leaveCode = rec?.leave.orEmpty()
+                val leaveRule = if (leaveCode.isEmpty()) null else leaves.firstOrNull { it.code == leaveCode }
+                val blockColor = when {
+                    leaveRule != null && leaveRule.paid -> LEAVE_PAID
+                    leaveRule != null -> LEAVE_UNPAID
+                    shift != null -> shiftColor(shift)
+                    else -> emptyFill
+                }
+                if (radL == radR) {
+                    // 绝大多数格子四角一样：直接画圆角矩形，不用每帧新建 Path
+                    drawRoundRect(
+                        color = blockColor,
+                        topLeft = Offset(blockLeft, blockTop),
+                        size = Size(blockRight - blockLeft, blockH),
+                        cornerRadius = CornerRadius(radL, radL)
+                    )
+                } else {
+                    drawPath(
+                        path = Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    Rect(blockLeft, blockTop, blockRight, blockTop + blockH),
+                                    topLeft = CornerRadius(radL, radL),
+                                    topRight = CornerRadius(radR, radR),
+                                    bottomRight = CornerRadius(radR, radR),
+                                    bottomLeft = CornerRadius(radL, radL)
+                                )
+                            )
+                        },
+                        color = blockColor
+                    )
+                }
+
+                // 色块里的字：假期名 > 节日名 > 班次 > 自签到的加号
+                val blockInk = when {
+                    leaveRule != null && leaveRule.paid -> blockText(LEAVE_PAID)
+                    leaveRule != null -> blockText(LEAVE_UNPAID)
+                    shift != null -> blockText(shiftColor(shift))
+                    else -> ink
+                }
+                val label = when {
+                    leaveRule != null -> leaveRule.name
+                    meta.festName[d] != null -> meta.festName[d]
+                    shift != null -> shift.cn
+                    manualOnly -> "＋"
+                    else -> null
+                }
+                if (label != null) {
+                    val labelStyle = when {
+                        shift != null && leaveRule == null && meta.festName[d] == null -> ST_LABEL_12
+                        label.length >= 3 -> ST_LABEL_9
+                        else -> ST_LABEL_10
+                    }
+                    val color = if (label == "＋" && shift == null) dimInk else blockInk
+                    val tl = measurer.measure(
+                        text = label,
+                        style = labelStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip
+                    )
+                    drawText(
+                        textLayoutResult = tl,
+                        color = color,
+                        topLeft = Offset(
+                            blockLeft + (blockRight - blockLeft - tl.size.width) / 2f,
+                            blockTop + (blockH - tl.size.height) / 2f
+                        )
+                    )
+                }
+
+                // 2 倍 / 3 倍角标
+                val factor = when {
+                    leaveRule != null -> null
+                    isHoliday -> "3"
+                    type == DayType.REST -> "2"
+                    else -> null
+                }
+                if (factor != null) {
+                    val tl = measurer.measure(
+                        text = factor,
+                        style = ST_FACTOR,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip
+                    )
+                    drawText(
+                        textLayoutResult = tl,
+                        color = blockInk.copy(alpha = 0.75f),
+                        topLeft = Offset(
+                            blockRight - tl.size.width - 2.5.dp.toPx(),
+                            blockTop + 0.5.dp.toPx()
+                        )
+                    )
+                }
+
+                }
+                // 日期数字
+                val dayColor = when {
+                    today == date -> todayInk
+                    isHoliday -> holidayInk
+                    // 按模式判断「哪天算周末」：单休/大小周里周六是上班日，不能跟着变蓝
+                    (date.dayOfWeek.value - 1) in dimWeekend -> weekendInk
+                    type == DayType.WORK -> workInk
+                    else -> restInk
+                }
+                val dt = measurer.measure(
+                    text = DAY_TXT[d],
+                    style = if (today == date || isHoliday) ST_DATE_BOLD else ST_DATE,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip
+                )
+                drawText(
+                    textLayoutResult = dt,
+                    color = dayColor,
+                    topLeft = Offset(
+                        left + (cw - dt.size.width) / 2f,
+                        top + padV + (dateBox - dt.size.height) / 2f
+                    )
+                )
+                // 今天：数字底下一根短下划线，不铺色块
+                if (today == date) {
+                    val w = cw * TODAY_UNDER_RATIO
+                    drawLine(
+                        color = todayInk,
+                        start = Offset(left + (cw - w) / 2f, top + padV + dateBox - 1.5.dp.toPx()),
+                        end = Offset(left + (cw + w) / 2f, top + padV + dateBox - 1.5.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // 节日段下面那条双红线
+                if (inFest) {
+                    val y = blockTop + blockH + 2.dp.toPx()
+                    val h = 1.dp.toPx()
+                    val rad = CornerRadius(h / 2f, h / 2f)
+                    drawRoundRect(
+                        color = red,
+                        topLeft = Offset(blockLeft, y),
+                        size = Size(blockRight - blockLeft, h),
+                        cornerRadius = rad
+                    )
+                    drawRoundRect(
+                        color = red.copy(alpha = 0.72f),
+                        topLeft = Offset(blockLeft, y + 2.dp.toPx()),
+                        size = Size(blockRight - blockLeft, h),
+                        cornerRadius = rad
+                    )
+                }
+
+                // 加班时长
+                val ot = rec?.ot ?: 0.0
+                if (!bare && showOt && ot > 0) {
+                    val tl = measurer.measure(
+                        text = "＋${trim1(ot)}h",
+                        style = ST_OT,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip
+                    )
+                    drawText(
+                        textLayoutResult = tl,
+                        color = amber,
+                        topLeft = Offset(
+                            left + (cw - tl.size.width) / 2f,
+                            blockTop + blockH + 2.dp.toPx() + underH
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+fun trim1(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString() else String.format("%.1f", v)
+
+
+/** 两位、去尾零：21.75 → "21.75"，21.0 → "21" */
+fun trim2(v: Double): String = trim1(v).let { if (it.contains(".")) it else it }
+
+// ---------------- 年视图（双指捏合切换） ----------------
+
+/**
+ * 一年一张：3 列 × 4 行的小月历，只放日期数字。
+ * 不画班次色块、不写加班时长——缩到这么小全是碎块就看不清了，
+ * 选好月份回到月历再看细节。
+ */
+@Composable
+fun YearGrid(
+    year: Int,
+    current: YearMonth,
+    onPick: (YearMonth) -> Unit,
+    modifier: Modifier = Modifier,
+    row: Int? = null,
+    measurer: TextMeasurer? = null,
+    today: LocalDate? = null,
+    enabled: Boolean = true,
+    modeId: String = "cycle3"
+) {
+    // 量字器整个年视图共用一个：1—31 号 × 三种样式，全局就 90 来个组合，
+    // 滑到新年份时全部命中缓存，不用再一遍遍 measure（之前滚到新一年会顿一下就是这里）
+    val m = measurer ?: rememberTextMeasurer(cacheSize = 320)
+    val t = today ?: remember { LocalDate.now() }
+    val rows = if (row == null) 0 until 4 else row..row
+    Column(modifier.fillMaxWidth()) {
+        for (r in rows) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                for (c in 0 until 3) {
+                    val mm = r * 3 + c + 1
+                    MiniMonth(
+                        year = year, month = mm,
+                        isCurrent = year == current.year && mm == current.monthValue,
+                        onClick = { onPick(YearMonth.of(year, mm)) },
+                        modifier = Modifier.weight(1f),
+                        measurer = m,
+                        today = t,
+                        enabled = enabled,
+                        dimWeekend = dimWeekendOf(modeId)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniMonth(
+    year: Int,
+    month: Int,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    measurer: TextMeasurer = rememberTextMeasurer(cacheSize = 320),
+    today: LocalDate = LocalDate.now(),
+    enabled: Boolean = true,
+    // 和月历共用一条「周末灰」规则：单休/大小周只把周日画成蓝色
+    dimWeekend: List<Int> = listOf(5, 6)
+) {
+    val p = LocalPalette.current
+    val first = remember(year, month) { LocalDate.of(year, month, 1) }
+    val ym0 = remember(year, month) { YearMonth.of(year, month) }
+    val lead = monthLead(ym0)                     // 周一开头，和月历同一个函数
+    val len = first.lengthOfMonth()
+    // 和月历同样固定 6 行：多的行里没有日期，循环里直接跳过
+    val weeks = MONTH_ROWS
+
+    // 一个月的日期全部画在一张画布上：节点从一百多个降到几个，年视图滚起来才不卡。
+    // 更关键的是「量字」只做一次：以前每次重绘都 measure 一百多次，滚动时就是它拖慢的。
+    val headColor = p.dim.copy(alpha = 0.72f)
+    val headWeekColor = p.blue.copy(alpha = 0.55f)
+    val dayColor = p.text.copy(alpha = 0.88f)
+    val weekendColor = p.blue.copy(alpha = 0.92f)
+    val todayColor = p.blue
+    val dayStyle = remember(dayColor) { TextStyle(fontSize = 9.5.sp, color = dayColor) }
+    val weekStyle = remember(weekendColor) { TextStyle(fontSize = 9.5.sp, color = weekendColor) }
+    val todayStyle = remember(todayColor) {
+        TextStyle(fontSize = 9.5.sp, color = todayColor, fontWeight = FontWeight.SemiBold)
+    }
+    val headStyle = remember(headColor) { TextStyle(fontSize = 8.sp, color = headColor) }
+    val headWeekStyle = remember(headWeekColor) { TextStyle(fontSize = 8.sp, color = headWeekColor) }
+    val heads = remember { listOf("一", "二", "三", "四", "五", "六", "日") }
+
+    // 固定按 6 行占高（最多就是 6 周），这样每月每块一样高：
+    // LazyColumn 不用边滚边量高度，滚起来才顺，也不会因为 2 月矮一点就抖一下
+    val rowH = 15.dp
+    val headH = 12.dp
+    val rowsFixed = MONTH_ROWS
+    var canvasW by remember { mutableStateOf(0) }
+    val headPx = with(LocalDensity.current) { headH.toPx() }
+    val rowPx = with(LocalDensity.current) { rowH.toPx() }
+
+    // 排版缓存：只在宽度 / 月份 / 配色变化时重算，滚动和重绘时一次 measure 都不用
+    data class Glyph(val lay: androidx.compose.ui.text.TextLayoutResult, val x: Float, val y: Float)
+    val glyphs = remember(canvasW, year, month, weeks, dayColor, weekendColor, todayColor, headColor, headPx, rowPx, dimWeekend) {
+        val out = ArrayList<Glyph>(140)
+        val colW = if (canvasW > 0) canvasW / 7f else 0f
+        if (colW > 0f) {
+            heads.forEachIndexed { i, w ->
+                val lay = measurer.measure(w, if (i in dimWeekend) headWeekStyle else headStyle)
+                out.add(Glyph(lay, i * colW + (colW - lay.size.width) / 2f, (headPx - lay.size.height) / 2f))
+            }
+            for (w in 0 until weeks) {
+                for (d in 0 until 7) {
+                    val day = w * 7 + d - lead + 1
+                    if (day !in 1..len) continue
+                    val isToday = year == today.year && month == today.monthValue && day == today.dayOfMonth
+                    val style = when {
+                        isToday -> todayStyle
+                        d in dimWeekend -> weekStyle
+                        else -> dayStyle
+                    }
+                    val lay = measurer.measure(day.toString(), style)
+                    out.add(
+                        Glyph(
+                            lay,
+                            d * colW + (colW - lay.size.width) / 2f,
+                            headPx + w * rowPx + (rowPx - lay.size.height) / 2f
+                        )
+                    )
+                }
+            }
+        }
+        out
+    }
+    // 今天那一条下划线的位置也提前算好
+    val todayMark = remember(glyphs, todayColor) {
+        val colW = if (canvasW > 0) canvasW / 7f else 0f
+        val d = today.dayOfMonth
+        if (colW <= 0f || today.year != year || today.monthValue != month) null
+        else {
+            val idx = lead + d - 1
+            val row = idx / 7
+            val col = idx % 7
+            val lay = glyphs.firstOrNull {
+                abs(it.x - (col * colW + (colW - it.lay.size.width) / 2f)) < 0.6f &&
+                    abs(it.y - (headPx + row * rowPx + (rowPx - it.lay.size.height) / 2f)) < 0.6f
+            }
+            lay?.let {
+                val uw = colW * TODAY_UNDER_RATIO
+                Triple(col * colW + (colW - uw) / 2f, col * colW + (colW + uw) / 2f, it.y + it.lay.size.height + 0.4f)
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 3.dp)
+    ) {
+        Text(
+            "${month}月",
+            color = if (isCurrent) Blue else TextMain,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
+        )
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(headH + rowH * rowsFixed)
+                .onSizeChanged { if (it.width != canvasW) canvasW = it.width }
+        ) {
+            glyphs.forEach { drawText(it.lay, topLeft = Offset(it.x, it.y)) }
+            todayMark?.let { (x1, x2, y) ->
+                drawLine(
+                    color = todayColor,
+                    start = Offset(x1, y),
+                    end = Offset(x2, y),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 日历手势：两根手指合拢 = 缩到年视图，张开 = 回到月历。
+ * 只在 Final 阶段旁观，不消费事件，所以不会跟 LazyColumn 的滚动、也不跟分页器抢手指。
+ * 装在 Crossfade 外层，切换视图时手势协程不会被重建——之前「捏合回月历没反应」就是协程被重建吞了事件。
+ */
+fun Modifier.calendarGestures(
+    onShrink: (() -> Unit)? = null,
+    onSpread: (() -> Unit)? = null,
+    onVerticalSwipe: ((Int) -> Unit)? = null,
+    // 捏合过程中实时上报两指距离比（1f = 没动，越小＝捏得越紧），松手时回报 -1f。
+    // 「一镜到底」靠这个让画面跟着手指走，而不是等过阈值才突然切。
+    onPinch: ((Float) -> Unit)? = null
+): Modifier = composed {
+    val shrink by rememberUpdatedState(onShrink)
+    val spread by rememberUpdatedState(onSpread)
+    val swipe by rememberUpdatedState(onVerticalSwipe)
+    val pinch by rememberUpdatedState(onPinch)
+    Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            var armed = false
+            var base = 0f
+            var startD = 0f
+            var acc = 0f
+            var fired = false
+            var dy = 0f
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Final)
+                val pressed = ev.changes.filter { it.pressed }
+                if (pressed.size >= 2) {
+                    val d = (pressed[0].position - pressed[1].position).getDistance()
+                    if (!armed) {
+                        armed = true; base = d; startD = d; acc = 0f; fired = false
+                    } else {
+                        acc += d - base; base = d
+                    }
+                    dy = 0f
+                    // 实时比率：给一镜到底用，捏到 0.7 左右就算基本到位
+                    if (startD > 1f) pinch?.invoke((d / startD).coerceIn(0.2f, 2.5f))
+                    if (!fired && acc <= -58f) {
+                        fired = true; shrink?.invoke()
+                    } else if (!fired && acc >= 58f) {
+                        fired = true; spread?.invoke()
+                    }
+                } else {
+                    armed = false
+                    if (pressed.size == 1 && !fired) {
+                        dy += pressed[0].position.y - pressed[0].previousPosition.y
+                    }
+                    if (pressed.isEmpty()) {
+                        if (!fired && swipe != null && abs(dy) > 70f) {
+                            swipe?.invoke(if (dy < 0f) 1 else -1)
+                        }
+                        if (startD > 0f) pinch?.invoke(-1f)
+                        startD = 0f
+                        dy = 0f; fired = false
+                    }
+                }
+            }
+        }
+    }
+}

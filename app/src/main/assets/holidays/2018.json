@@ -1,0 +1,200 @@
+{
+ "year": 2018,
+ "source": [
+  "chinese-days (国务院办公厅历年放假通知整理)"
+ ],
+ "days": [
+  {
+   "name": "元旦",
+   "date": "2018-01-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2018-02-11",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-15",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-16",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-17",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-18",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-19",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-20",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2018-02-21",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2018-02-24",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2018-04-05",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "清明",
+   "date": "2018-04-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2018-04-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2018-04-08",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2018-04-28",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2018-04-29",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2018-04-30",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2018-05-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "端午",
+   "date": "2018-06-18",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "中秋",
+   "date": "2018-09-24",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2018-09-29",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2018-09-30",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2018-10-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2018-12-29",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "元旦",
+   "date": "2018-12-30",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "元旦",
+   "date": "2018-12-31",
+   "isOffDay": true,
+   "legal": false
+  }
+ ]
+}

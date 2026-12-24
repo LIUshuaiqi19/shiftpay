@@ -1,0 +1,194 @@
+{
+ "year": 2016,
+ "source": [
+  "chinese-days (国务院办公厅历年放假通知整理)"
+ ],
+ "days": [
+  {
+   "name": "元旦",
+   "date": "2016-01-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2016-02-06",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-08",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-09",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-10",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-11",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-12",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2016-02-13",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2016-02-14",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2016-04-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2016-04-05",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2016-05-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2016-05-02",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "端午",
+   "date": "2016-06-09",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "端午",
+   "date": "2016-06-10",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "端午",
+   "date": "2016-06-11",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2016-06-12",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2016-09-15",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "中秋",
+   "date": "2016-09-16",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2016-09-17",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2016-09-18",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2016-10-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2016-10-08",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2016-10-09",
+   "isOffDay": false,
+   "legal": false
+  }
+ ]
+}

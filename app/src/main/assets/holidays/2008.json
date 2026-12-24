@@ -1,0 +1,200 @@
+{
+ "year": 2008,
+ "source": [
+  "chinese-days (国务院办公厅历年放假通知整理)"
+ ],
+ "days": [
+  {
+   "name": "元旦",
+   "date": "2008-01-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2008-02-02",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2008-02-03",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-07",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-08",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-09",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-10",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-11",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2008-02-12",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2008-04-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2008-04-05",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "清明",
+   "date": "2008-04-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2008-05-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2008-05-02",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2008-05-03",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2008-05-04",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "端午",
+   "date": "2008-06-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "端午",
+   "date": "2008-06-08",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "端午",
+   "date": "2008-06-09",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2008-09-13",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "中秋",
+   "date": "2008-09-14",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "中秋",
+   "date": "2008-09-15",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2008-09-27",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2008-09-28",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2008-09-29",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2008-09-30",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2008-10-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2008-10-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2008-10-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2008-10-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2008-10-05",
+   "isOffDay": true,
+   "legal": false
+  }
+ ]
+}

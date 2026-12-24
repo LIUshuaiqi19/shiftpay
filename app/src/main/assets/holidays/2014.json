@@ -1,0 +1,176 @@
+{
+ "year": 2014,
+ "source": [
+  "chinese-days (国务院办公厅历年放假通知整理)"
+ ],
+ "days": [
+  {
+   "name": "元旦",
+   "date": "2014-01-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2014-01-26",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2014-01-31",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2014-02-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2014-02-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "春节",
+   "date": "2014-02-03",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2014-02-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2014-02-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "春节",
+   "date": "2014-02-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2014-02-08",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2014-04-05",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "清明",
+   "date": "2014-04-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "清明",
+   "date": "2014-04-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2014-05-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "劳动",
+   "date": "2014-05-02",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "劳动",
+   "date": "2014-05-03",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2014-05-04",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "端午",
+   "date": "2014-06-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "中秋",
+   "date": "2014-09-08",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "调休",
+   "date": "2014-09-28",
+   "isOffDay": false,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-01",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-02",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-03",
+   "isOffDay": true,
+   "legal": true
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-04",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-05",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-06",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "国庆",
+   "date": "2014-10-07",
+   "isOffDay": true,
+   "legal": false
+  },
+  {
+   "name": "调休",
+   "date": "2014-10-11",
+   "isOffDay": false,
+   "legal": false
+  }
+ ]
+}
