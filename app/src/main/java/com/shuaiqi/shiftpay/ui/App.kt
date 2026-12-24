@@ -104,6 +104,8 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -188,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.15"
+private const val APP_VERSION = "3.16"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2304,6 +2306,8 @@ private fun CalendarTab(
         var hYTop by remember { mutableIntStateOf(0) }
         var hYLabel by remember { mutableIntStateOf(0) }
         var hYBlock by remember { mutableIntStateOf(0) }
+        val cardLayer = rememberGraphicsLayer()
+        val cardRec = remember { booleanArrayOf(false) }
         val geoW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val geoH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         // 月历卡：左右各 16dp 内边距，卡高是定死的 MONTH_CARD_H，顶在第二行下面 6dp
@@ -2330,10 +2334,31 @@ private fun CalendarTab(
             return if (pl > 0f) (1f - pl).coerceIn(0f, 1f) else zoomProg
         }
         fun zoomP(): Float { val z = zoomZ(); return 1f - (1f - z) * (1f - z) }
+        // 双指在捏的时候，月历一律不收点击：跟手阶段 yearView 还是 false，
+        // 那一段的点击原本还归月历管，手指一抬正好落在日期格上就是误触。
+        // 用 derivedStateOf 是为了只在跨过这个阈值时重组一次，不是每帧
+        val monthTouch by remember { derivedStateOf { monthHot && zoomProg <= 0.02f } }
+        // 两张层的绘制缓存：过渡时每帧只变 alpha 和缩放，不该让底下的内容重画。
+        // 月历卡是玻璃 + 一整月 Canvas，年历墙是 12 块 Canvas——每帧重画就是掉帧的根源
+        val wallLayer = rememberGraphicsLayer()
+        val wallRec = remember { booleanArrayOf(false) }
         if (yearBuilt) {
         Box(
             Modifier
                 .fillMaxSize()
+                .drawWithContent {
+                    // 先录一次，之后每帧只 draw 这张层；不走过渡或回到稳态就照常画
+                    if (oneShot && zoomP() < 0.999f) {
+                        if (!wallRec[0]) {
+                            wallLayer.record { this@drawWithContent.drawContent() }
+                            wallRec[0] = true
+                        }
+                        drawLayer(wallLayer)
+                    } else {
+                        if (wallRec[0]) wallRec[0] = false
+                        drawContent()
+                    }
+                }
                 .graphicsLayer {
                     // 预测返回 / 边缘拖动都由 pull 接管：手指往右拖，年视图一边缩一边淡出
                     val z = zoomZ()
@@ -2531,7 +2556,7 @@ private fun CalendarTab(
                 if (i >= 0) jumpToIndex(i)
             },
             onMore = { menuOpen = true },
-            enabled = monthHot
+            enabled = monthTouch
         )
         }
         // 第 2 行：左右切换年月（点年月弹年份轮盘）
@@ -2545,7 +2570,7 @@ private fun CalendarTab(
         MonthSwitcher(
             pager = pager,
             months = months,
-            enabled = monthHot,
+            enabled = monthTouch,
             tick = settings.wheelTick,
             // 轮盘选完：同一个月、换一年。翻过分界线时 askEarly 会自己弹出来问要不要加载
             onWheelPick = { y, m ->
@@ -2560,6 +2585,19 @@ private fun CalendarTab(
             Modifier
                 .fillMaxWidth()
                 .height(MONTH_CARD_H + 6.dp)
+                .drawWithContent {
+                    val p = zoomP()
+                    if (oneShot && p > 0.001f && p < 0.999f) {
+                        if (!cardRec[0]) {
+                            cardLayer.record { this@drawWithContent.drawContent() }
+                            cardRec[0] = true
+                        }
+                        drawLayer(cardLayer)
+                    } else {
+                        if (cardRec[0]) cardRec[0] = false
+                        drawContent()
+                    }
+                }
                 .graphicsLayer {
                     // 一镜到底：就这一张卡在缩，一路缩成年历墙上「这一月」那一格，
                     // 中心同时挪到那格的中心。顶栏、说明行不跟着缩（它们各自淡掉），
@@ -2581,7 +2619,7 @@ private fun CalendarTab(
             modifier = Modifier.fillMaxSize(),
             // 年视图展开时这层还叠在底下（alpha=0），它的拖动必须关掉：
             // 否则竖直划一下位移先被 pager 吃掉，年视图的列表就滚不动
-            userScrollEnabled = !yearView,
+            userScrollEnabled = monthTouch,
             // 首帧只组合当前页，撑过第一帧后再放开相邻页预组合：
             // 冷启动不用一上来就同时构建 3 个月的日历（约 900 个节点）。
             beyondViewportPageCount = spread,
@@ -2599,7 +2637,7 @@ private fun CalendarTab(
                 recCache = recCache,
                 recSig = recSig,
                 onPick = onPickDate,
-                enabled = monthHot,
+                enabled = monthTouch,
                 bare = m.year !in renderYears && !store.isActive(m.year, m.monthValue)
             )
         }
@@ -2613,7 +2651,7 @@ private fun CalendarTab(
                 // 它也属于「月视图」，一镜到底里必须跟着淡：以前没管它，
                 // 年视图开到一半还能看见「农历 冬月十七」压在下半屏
                 .graphicsLayer { if (oneShot) alpha = (1f - zoomP() * 1.7f).coerceIn(0f, 1f) },
-            enabled = monthHot
+            enabled = monthTouch
         )
         // 第 5 行：弹性空白。铺满到底，dock 再高也不会压住第 4 行；
         // 这一块横滑 = 切 dock 的 tab（月历只在第 3 行里翻月）
@@ -2621,7 +2659,7 @@ private fun CalendarTab(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .tabSwipe(enabled = monthHot && !yearView) { d -> onSwitchTab(d) }
+                .tabSwipe(enabled = monthTouch) { d -> onSwitchTab(d) }
         )
         }
         }
@@ -7357,7 +7395,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "126", last = true)
+            IosRow("构建号", "127", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7611,7 +7649,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "126", last = true)
+            IosRow("构建号", "127", last = true)
         }
 
         IosSection(
