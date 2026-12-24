@@ -1,10 +1,40 @@
-# 记班了（ShiftPay）v2.84
+# 记班了（ShiftPay）v2.86
 
 按你选的轮班模板（例：白/中/夜/休 4 天循环）自动排班，导入公司考勤表后算月薪明细，能导出同样格式的 Excel。
 
 - 包名：`com.shuaiqi.shiftpay`　应用名：**排班工资**
 - 支持 Android 8.0 及以上（minSdk 26），targetSdk 34
-- 工资数据全部留在本机；只为节假日数据联网（timor.tech），不带任何个人信息
+- 工资数据全部留在本机；只为节假日数据联网（timor.tech），检查更新只问 GitHub 公开接口
+- 仓库：https://github.com/LIUshuaiqi19/shiftpay　最新包：https://github.com/LIUshuaiqi19/shiftpay/releases/latest
+
+## 装新版
+
+只从这个仓库的 Releases 装，同包名同签名（`afc6a084…d06d`）可覆盖安装，数据不丢。
+
+1. 「我的 → 检查更新」→ 有新版直接点下载；或直接开 Releases 页
+2. 下 `jibanle-v<版本>.apk`（约 2MB）
+3. 覆盖安装，别先卸载（卸载等于清数据）
+
+
+## v2.86：检查更新接通 GitHub（先走 302，不碰 API 配额）
+
+- `GhUpdate.latest()`：先请求 `https://github.com/LIUshuaiqi19/shiftpay/releases/latest`，**不跟随跳转**，从 `Location` 里取最新 tag；拿不到再退回去问 `api.github.com`（带精确 asset 名与体积）。
+- 为什么不用 API 打头：匿名调 API 是**每 IP 每小时 60 次**，国内运营商出口常常成百上千人共用一个 IP，很容易被打满；被打满时页面会一直显示「连不上」。网页 302 基本不限流。实测匿名 API 已经返回过 `403 API rate limit exceeded`。
+- 资产命名约定：`jibanle-v<tag>.apk`，App 按 `releases/download/<tag>/jibanle-<tag>.apk` 拼下载地址。
+- 更新页：进页面自动查一次，显示「有新版 / 已是最新 / 连不上（网络被挡或刚发版）」，有新版给「下载 vX.XX」按钮，跳系统浏览器。
+
+## v2.85：日期并进色块，月历卡减高，首页只留三颗圆钮
+
+### 1. 第 1 行只留圆钮
+- 去掉「人名 ▾」：换人改从「我的」里点顶部卡片（`ProfileCard`）。
+- 「年」不再是一颗带字胶囊（上一版它会被 `GlassPanel` 撑成一整条），改回圆形玻璃图标按钮 `GlassRoundIcon(Icons.Outlined.CalendarMonth)`；「今」也做成同尺寸圆玻璃加一个字；「⋯」不变。
+
+### 2. 日期写进色块，一格只有一块高
+- 原来一格是「日期 26dp + 缝 2dp + 色块 32dp」上下两段，一行 81dp，六行 486dp —— 小屏上首页五行排下来直接顶到 dock 底下。
+- 现在 `CELL_H = 39dp`：**日期画在色块内左上角**，班次名/假期名在第二行居中，加班小时数（`3.5h`）在第一行右端，2/3 倍角标在第二行右端。
+- **没有班次的格子不铺底色**，日期垂直居中，占满这一格的高度（以前会铺一层淡色底，看着像「这天没排班」）。
+- 行高 `ROW_H = 2+39+2+3+4 = 50dp`，六行 330dp；月历卡 `MONTH_CARD_H ≈ 403dp`（原来 576dp）。小屏 `630×1400px / 2x ≈ 315×700dp` 上：40 + 46 + 409 + ~66 + dock 80 ≈ 641dp，装得下。
+- 节日段双红线、段首段尾圆角、今天的下划线都跟着新布局走（下划线画在日期文字底下）。
 
 ## v2.84：首页重排五行 + 年份轮盘 + 农历 + 更新/打赏页
 
