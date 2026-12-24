@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.19"
+private const val APP_VERSION = "3.20"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -2321,10 +2321,12 @@ private fun CalendarTab(
                                 val goYear = !yearView
                                 if (goYear) yearBuilt = true
                                 Dbg.log("GEST", "pinch commit -> ${if (goYear) "year" else "month"}")
-                                // 420ms 只跑后半程：落得比松手回弹慢，收尾才不像被人拽了一下
-                                zoomTo(if (goYear) 1f else 0f, 420) {
-                                    if (goYear != yvNow) onYearView(goYear)
-                                }
+                                // 状态立刻翻，动画只负责把剩下半程画完。
+                                // 以前是等 420ms 动画结束再从回调翻：那段时间年历墙已经在屏幕上了，
+                                // 但「当前视图」还是月历，手指往下一落就按月历处理，于是点不动、点不出来；
+                                // 而且这条回调还会被别的动画取消掉，直接卡在半路
+                                if (goYear != yvNow) onYearView(goYear)
+                                else zoomTo(if (goYear) 1f else 0f, 320)
                             }
                         }
                     } else if (r >= 0f) {
@@ -2507,9 +2509,10 @@ private fun CalendarTab(
             LaunchedEffect(shownYear) {
                 val target = ((shownYear - yFirst).coerceIn(0, yLast - yFirst)) * 4
                 if (target != listState.firstVisibleItemIndex) {
-                    // 预热期间这层是挪到屏幕外的，别用动画滚：那会在看不见的地方
-                    // 一路组合新一年的十二个小历，正好卡在翻月那几下上
-                    if (zoomProg <= 0.01f) listState.scrollToItem(target)
+                    // 只有「已经站在年视图里、用户点箭头换年」才走动画滚动。
+                    // 进场途中和预热期间一律瞬时跳：否则刚张开就在屏幕上滑一整年，
+                    // 看着像卡了一下，实际是列表在补位置
+                    if (zoomProg < 0.99f) listState.scrollToItem(target)
                     else listState.animateScrollToItem(target)
                 }
             }
@@ -2535,8 +2538,10 @@ private fun CalendarTab(
                                 pass = PointerEventPass.Initial
                             )
                             Dbg.detail("YDOWN", "x=%.0f y=%.0f".format(d.position.x, d.position.y))
-                            // 进场动画还没跑完手指就落下了：立刻交出控制权，别让动画继续推
-                            if (zoomJob[0]?.isActive == true) {
+                            // 进场动画还没跑完手指就落下了：立刻交出控制权，别让动画继续推。
+                            // 退场途中不许这么干——那时候手指落下来是想滚月历的，
+                            // 一个 tap 就把年视图弹回来，就是「点了反而更乱」
+                            if (zoomJob[0]?.isActive == true && zoomProg > 0.5f) {
                                 zoomJob[0]?.cancel()
                                 zoomTo(1f, 120)
                             }
@@ -7492,7 +7497,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "130", last = true)
+            IosRow("构建号", "131", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -7746,7 +7751,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "130", last = true)
+            IosRow("构建号", "131", last = true)
         }
 
         IosSection(
