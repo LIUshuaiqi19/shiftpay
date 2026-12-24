@@ -88,6 +88,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -176,7 +180,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "2.92"
+private const val APP_VERSION = "2.93"
 
 /** 一次后台计算的结果：本月记录 + 是否启用 + 汇总 + 附加项 */
 private data class Loaded(
@@ -243,11 +247,19 @@ fun App() {
     // 详细日志开关：只影响埋点密度，和算钱无关
     SideEffect { com.shuaiqi.shiftpay.core.Dbg.verbose = settings.labDetailLog }
 
+    // 玻璃采样的运行参数（采样质量 / 通透度 / 光学强度）：设置改一下，整页玻璃跟着变
+    val backdrop = remember { GlassBackdropState() }
+    SideEffect {
+        backdrop.sample = GlassSample.of(settings.glassSample)
+        backdrop.tint = (settings.glassTint.coerceIn(15, 85) / 100f)
+        backdrop.strength = (settings.glassStrength.coerceIn(50, 150) / 100f)
+    }
     ShiftPayTheme(dark, settings.accent, settings.desat) {
         // 组件材质（液态玻璃 / 磨砂 / 扁平）从这里一路往下传，GlassPanel 和 dock 都读它
         CompositionLocalProvider(
             LocalLook provides lookOf(settings.look),
-            LocalGlassDiffraction provides settings.labGlassDiffraction
+            LocalGlassDiffraction provides settings.labGlassDiffraction,
+            LocalGlassBackdrop provides backdrop
         ) {
             SplashHost(ready = ready) {
                 AppBody(store, settings, onReady = { ready = true }) {
@@ -923,7 +935,7 @@ private fun AppBody(
                     userScrollEnabled = s == null && tabPager.settledPage != 0,
                     // 前后各一页提前组好、量好：冷启动第一下横滑不用再现场组页面，
                     // 「用一会就好」本质是类加载 + JIT + 首次 measure 的钱，挪到开屏那一帧付
-                    beyondBoundsPageCount = 1
+                    beyondViewportPageCount = 1
                 ) { p ->
                     when (p) {
                         0 -> CalendarTab(
@@ -1512,7 +1524,26 @@ private fun blobBrush(c: Color): Brush = Brush.radialGradient(
 @Composable
 private fun LiquidBackground(settings: Settings) {
     val p = LocalPalette.current
-    Box(Modifier.fillMaxSize().background(p.bg)) {
+    val backdrop = LocalGlassBackdrop.current
+    // 背景图层：玻璃卡片就从这张图里取「自己身后那一块」，采样质量/模糊由设置决定
+    val layer = rememberGraphicsLayer()
+    backdrop.layer = layer
+    // 背景参数一变就标脏，下一帧重录（不然换主题、换背景图后玻璃里还是旧图）
+    remember(p.bg, p.dark, settings.bgImage, settings.bgBlur, settings.bgDim) {
+        backdrop.needsRecord = true
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(p.bg)
+            .onSizeChanged { backdrop.needsRecord = true }
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInWindow()
+                if (backdrop.origin != pos) backdrop.needsRecord = true
+                backdrop.origin = pos
+            }
+            .glassBackdropLayer(backdrop)
+    ) {
         // 自己设的背景图：模糊 + 遮罩都吃滑块，压住以后字还是看得清
         if (settings.bgImage.isNotBlank()) {
             val bmp by produceState<android.graphics.Bitmap?>(null, settings.bgImage) {
@@ -1520,6 +1551,8 @@ private fun LiquidBackground(settings: Settings) {
                     runCatching { android.graphics.BitmapFactory.decodeFile(settings.bgImage) }.getOrNull()
                 }
             }
+            // 背景图是异步解码的：图到了要重录一遍，不然玻璃里永远是没图的那一版
+            LaunchedEffect(bmp) { backdrop.needsRecord = true }
             bmp?.let { b ->
                 Image(
                     bitmap = b.asImageBitmap(),
@@ -1582,6 +1615,9 @@ private fun LiquidBackground(settings: Settings) {
 @Composable
 private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
     val p = LocalPalette.current
+    val backdrop = LocalGlassBackdrop.current
+    // dock 也要真采样：它面积最大，玻璃里透出来的背景一眼就能看出真假
+    var dockPos by remember { mutableStateOf(Offset.Zero) }
     var dragX by remember { mutableStateOf<Float?>(null) }
     var hovered by remember { mutableIntStateOf(tab) }
     val dragging = dragX != null
@@ -1666,6 +1702,7 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { dockPos = it.positionInWindow() }
                     .then(
                         when (look) {
                             // 扁平：一条纯色条 + 细边，不透明
@@ -1699,6 +1736,8 @@ private fun GlassTabBar(tab: Int, onSelect: (Int) -> Unit) {
                                     val w = size.width
                                     val h = size.height
                                     val cr = h / 2f
+                                    // 真采样：dock 身后那一条背景
+                                    drawGlassSample(backdrop, dockPos)
                                     drawRoundRect(
                                         brush = Brush.verticalGradient(
                                             listOf(
@@ -2339,7 +2378,7 @@ private fun CalendarTab(
             userScrollEnabled = !yearView,
             // 首帧只组合当前页，撑过第一帧后再放开相邻页预组合：
             // 冷启动不用一上来就同时构建 3 个月的日历（约 900 个节点）。
-            beyondBoundsPageCount = spread,
+            beyondViewportPageCount = spread,
             key = { months[it] }
         ) { page ->
             val m = months[page]
@@ -5638,6 +5677,39 @@ private fun SubTheme(settings: Settings, onSettings: (Settings) -> Unit, onBack:
                 )
             }
         }
+        // 液态玻璃的光学参数：采样从背景图层真取像素，通透度决定染色多淡，强度管边缘光学
+        IosSection(
+            header = "液态玻璃",
+            footer = "采样质量决定玻璃里看到的背景糊到什么程度：关掉就是纯染色（最省电），清晰最厚。通透度越高、染色越淡；强度管边缘的白 rim 和那圈彩虹。只在「液态玻璃」外观下生效。"
+        ) {
+            GlassSample.values().forEachIndexed { i, sm ->
+                IosRow(
+                    label = sm.cn,
+                    value = sm.note,
+                    valueColor = if (sm.key == settings.glassSample) Blue else TextDim,
+                    onClick = { onSettings(settings.copy(glassSample = sm.key)) },
+                    last = i == GlassSample.values().lastIndex
+                )
+            }
+        }
+        IosSection(header = "玻璃手感") {
+            IosSliderRow(
+                label = "通透度",
+                value = settings.glassTint.toFloat(),
+                range = 15f..85f,
+                valueText = "${settings.glassTint}%",
+                onChange = { onSettings(settings.copy(glassTint = it.toInt())) }
+            )
+            IosDivider()
+            IosSliderRow(
+                label = "光学强度",
+                value = settings.glassStrength.toFloat(),
+                range = 50f..150f,
+                valueText = "${settings.glassStrength}%",
+                onChange = { onSettings(settings.copy(glassStrength = it.toInt())) }
+            )
+        }
+
         IosSection(
             header = "深浅",
             footer = "「自动」跟随系统的深色 / 浅色；浅色是白玻璃，深色是降过白的深玻璃。"
@@ -6646,7 +6718,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     SubPage("版本", onBack) {
         IosSection(header = "记班了", footer = "一个自己用的排班工资小工具，不用注册，工资数据只存在这台手机上。") {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "103", last = true)
+            IosRow("构建号", "104", last = true)
         }
         if (crash != null) {
             IosSection(
@@ -6763,7 +6835,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "覆盖安装不会动你的数据：同包名、同签名，装上去还是这些班、这些钱。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "103", last = true)
+            IosRow("构建号", "104", last = true)
         }
 
         IosSection(

@@ -189,6 +189,9 @@ data class Settings(
     val labOneShot: Boolean = true,          // 月历 ↔ 年视图一镜到底
     val labDetailLog: Boolean = false,       // 详细日志：滚动/按下这类高频埋点（排障时才开）
     val labGlassDiffraction: Boolean = true,  // 玻璃彩虹衍射边 + 色散（关掉更省电）
+    val glassSample: String = "mid",         // 玻璃采样质量：off / low / mid / high
+    val glassTint: Int = 45,                 // 玻璃通透度 %（越大越透）
+    val glassStrength: Int = 100,            // 光学强度 %（rim 与彩虹衍射的倍率）
     // 第一次进来先让用户自己选排班方式，不默认三班倒
     val modeChosen: Boolean = false,
     // 轮班模板的结束日期（空 = 一直循环下去）

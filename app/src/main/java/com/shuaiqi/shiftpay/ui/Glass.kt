@@ -6,6 +6,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -157,6 +161,10 @@ private fun LiquidPanel(
 ) {
     val p = LocalPalette.current
     val diffract = LocalGlassDiffraction.current
+    val backdrop = LocalGlassBackdrop.current
+    val strength = backdrop.strength
+    // 玻璃在窗口里的位置：采样背景图层时要把「自己身后那一块」搬过来
+    var posInWindow by remember { mutableStateOf(Offset.Zero) }
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
     // 承托层：更远的投影，制造“悬在背景上方”的高度差
     Box(
@@ -169,6 +177,7 @@ private fun LiquidPanel(
     ) {
         Box(
             modifier = Modifier
+                .onGloballyPositioned { posInWindow = it.positionInWindow() }
                 .clip(shape)
                 .drawWithCache {
                     val w = size.width
@@ -176,8 +185,10 @@ private fun LiquidPanel(
                     val radiusPx = if (circle) size.minDimension / 2f
                     else radius.dp.toPx().coerceAtMost(size.minDimension / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
-                    val topAlpha = (p.glassTop.alpha * fill).coerceIn(0f, 1f)
-                    val botAlpha = (p.glassBottom.alpha * fill).coerceIn(0f, 1f)
+                    // 通透度越高染色越淡：玻璃靠采样出来的背景撑场面，不再靠白色糊
+                    val veil = (1.18f - backdrop.tint).coerceIn(0.20f, 1.05f)
+                    val topAlpha = (p.glassTop.alpha * fill * veil).coerceIn(0f, 1f)
+                    val botAlpha = (p.glassBottom.alpha * fill * veil).coerceIn(0f, 1f)
                     val body = Brush.verticalGradient(
                         listOf(
                             p.glassTop.copy(alpha = topAlpha),
@@ -208,7 +219,10 @@ private fun LiquidPanel(
                     // 左上受光 → 右下背光，一圈斜向明暗
                     val rim = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (p.dark) 0.34f else if (diffract) 0.82f else 0.64f),
+                            Color.White.copy(
+                                alpha = ((if (p.dark) 0.34f else if (diffract) 0.82f else 0.64f) * strength)
+                                    .coerceIn(0f, 1f)
+                            ),
                             Color.White.copy(alpha = if (p.dark) 0.07f else 0.13f),
                             p.specular.copy(alpha = if (p.dark) 0.05f else 0.10f),
                             Color.White.copy(alpha = if (p.dark) 0.22f else 0.44f)
@@ -224,7 +238,9 @@ private fun LiquidPanel(
                     val hairStroke = 1.1.dp.toPx()
                     val inset = hairStroke * 1.25f
                     onDrawBehind {
-                        // 1 玻璃本体
+                        // 0 真采样：把背景图层里「这块玻璃身后」的像素搬过来（外面已经按形状裁过）
+                        drawGlassSample(backdrop, posInWindow)
+                        // 1 玻璃本体（染色）
                         drawRoundRect(brush = body, cornerRadius = corner)
                         // 2 厚度与内暗
                         drawRect(brush = topGlow, size = Size(w, thick))
@@ -248,7 +264,7 @@ private fun LiquidPanel(
                         }
                         // 3.5 衍射：沿边缘一圈彩色扫掠（青→洋红→金），玻璃把光拆开的那层彩虹
                         if (diffract && w > 12f && h > 12f) {
-                            val a = if (p.dark) 0.26f else 0.34f
+                            val a = (if (p.dark) 0.26f else 0.34f) * strength
                             val sweep = Brush.sweepGradient(
                                 colors = listOf(
                                     Color(0xFF6FD8FF).copy(alpha = a),
