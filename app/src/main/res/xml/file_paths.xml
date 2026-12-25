@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 只暴露缓存目录里下载的那个 apk，别的文件一概不给 -->
+    <cache-path name="update" path="." />
+</paths>

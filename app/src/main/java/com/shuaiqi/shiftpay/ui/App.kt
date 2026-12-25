@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.23"
+private const val APP_VERSION = "3.24"
 
 /**
  * 公告正文写死在 App 里。
@@ -7570,7 +7570,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("记班了", color = TextMain, style = IosType.headline)
                         Spacer(Modifier.height(3.dp))
-                        Text("版本 $APP_VERSION · 构建 134", color = TextDim, style = IosType.caption)
+                        Text("版本 $APP_VERSION · 构建 135", color = TextDim, style = IosType.caption)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -7966,6 +7966,7 @@ private val LICENSE_BLOCKS: List<Pair<String, String>> = listOf(
 private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
     val force = release.kind == GhUpdate.Kind.FORCE
     val notice = release.kind == GhUpdate.Kind.NOTICE
     val title = when {
@@ -7976,7 +7977,11 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
     val notes = if (notice) NOTICE_TEXT else release.notes.trim().ifBlank {
         "这版没写更新内容，装上去就是最新的。"
     }
-    fun go() {
+    // -1 没开始；0..100 下载中；101 校验中；102 已交给系统安装器
+    var pct by remember { mutableStateOf(-1) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    fun openInBrowser() {
         val url = release.apkUrl.ifBlank { release.pageUrl }
         if (url.isNotBlank()) runCatching {
             ctx.startActivity(
@@ -7985,6 +7990,60 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
         }
         if (!force) onClose()
     }
+
+    /**
+     * 应用内更新：先看有没有「安装未知应用」的权限，没有就跳开关页；
+     * 下载到缓存目录，验签名，过了再交给系统安装器。MD5 只防传坏，签名才认来源。
+     */
+    fun start() {
+        if (pct >= 0) return
+        if (release.apkUrl.isBlank()) {
+            err = "这个 release 没挂安装包，只能去浏览器里下"
+            return
+        }
+        if (!com.shuaiqi.shiftpay.core.Updater.canInstall(ctx)) {
+            com.shuaiqi.shiftpay.core.Updater.openInstallSetting(ctx)
+            err = "先去打开「允许安装未知应用」，回来再点一次"
+            return
+        }
+        err = null
+        pct = 0
+        scope.launch {
+            val r = com.shuaiqi.shiftpay.core.Updater.download(ctx, release.apkUrl) { pct = it }
+            val f = r.getOrElse { e ->
+                pct = -1
+                com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
+                err = "下载失败：${e.message ?: "网络不通"}"
+                return@launch
+            }
+            pct = 101
+            val sha = com.shuaiqi.shiftpay.core.Updater.signerSha256(ctx, f)
+            if (sha == null) {
+                f.delete()
+                pct = -1
+                com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
+                err = "这个包读不出来，可能下坏了，重下一次"
+                return@launch
+            }
+            if (!sha.equals(com.shuaiqi.shiftpay.core.Updater.SIGNER_SHA256, ignoreCase = true)) {
+                f.delete()
+                pct = -1
+                com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
+                err = "签名对不上，不是官方包，已经删掉了"
+                return@launch
+            }
+            com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
+            val go = com.shuaiqi.shiftpay.core.Updater.install(ctx, f)
+            if (go.isSuccess) {
+                pct = 102
+                if (!force) onClose()
+            } else {
+                pct = 101
+                err = "唤起安装器失败：${go.exceptionOrNull()?.message ?: "系统拦了"}"
+            }
+        }
+    }
+
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { if (!force) onClose() },
         properties = androidx.compose.ui.window.DialogProperties(
@@ -8014,7 +8073,7 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
                     style = IosType.headline,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)
                 )
-                if (!notice && release.sizeBytes > 0) {
+                if (!notice && release.sizeBytes > 0 && pct < 0) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "安装包 ${String.format("%.2f", release.sizeBytes / 1024.0 / 1024.0)} MB · 覆盖安装不丢数据",
@@ -8028,9 +8087,58 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
                     style = IosType.footnote,
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
-                        .heightIn(max = 260.dp)
+                        .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState())
                 )
+                if (pct >= 0) {
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier
+                            .padding(horizontal = 20.dp)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(p.hairline)
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (pct in 0..100) pct / 100f else 1f)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Blue)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        when {
+                            pct in 0..100 -> "正在下载 $pct%"
+                            pct == 101 -> "正在校验签名…"
+                            else -> "已交给系统安装器，跟着系统提示点就行"
+                        },
+                        color = TextDim, style = IosType.caption2
+                    )
+                }
+                if (err != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        err!!,
+                        color = Red,
+                        style = IosType.caption2,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { openInBrowser() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("改成在浏览器里下载", color = Blue, fontSize = 13.sp)
+                    }
+                }
                 Spacer(Modifier.height(18.dp))
                 Box(
                     Modifier
@@ -8059,9 +8167,8 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
                                     .height(46.dp)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = onClose
-                                    ),
+                                        indication = null
+                                    ) { if (pct < 0) onClose() },
                                 contentAlignment = Alignment.Center
                             ) { Text("稍后", color = TextDim, fontSize = 17.sp) }
                             Box(Modifier.width(0.5.dp).height(46.dp).background(p.hairline))
@@ -8072,16 +8179,20 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
                                 .height(46.dp)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { go() }
-                                ),
+                                    indication = null
+                                ) { start() },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                if (force) "立即更新" else "去下载",
+                                when {
+                                    pct in 0..100 -> "下载中 $pct%"
+                                    pct == 101 -> "校验中…"
+                                    pct == 102 -> "已开始"
+                                    else -> if (force) "立即更新" else "下载并安装"
+                                },
                                 color = if (force) Red else Blue,
                                 fontSize = 17.sp,
-                                fontWeight = if (force) FontWeight.SemiBold else FontWeight.Normal
+                                fontWeight = if (force || pct < 0) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
                     }
@@ -8133,7 +8244,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "134", last = true)
+            IosRow("构建号", "135", last = true)
         }
 
         IosSection(
