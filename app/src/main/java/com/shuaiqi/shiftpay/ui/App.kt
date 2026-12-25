@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.27"
+private const val APP_VERSION = "3.28"
 
 /**
  * 公告正文写死在 App 里。
@@ -551,7 +551,11 @@ private fun AppBody(
     // 之前每月重算都要把 1 月到上个月整串重算一遍（每个月都要 loadMonth + compute）。
     // 翻一页就是十几次 sp 读加十二次结算，滑动刚停时最容易抢 CPU —— 这里按年月缓存，
     // 只有设置/数据变了才整片作废。
-    val priorCache = remember { mutableMapOf<String, Double>() }
+    // 结算要「1 月到上个月」的应付：以前每翻到一个月就把前面每个月各算一遍
+    // （12 月要连算 11 次，日志里 [CALC] 三四百毫秒基本都吃在这），
+    // 现在按年累进缓存：算过的不再算，翻到相邻月份只补差值。
+    val priorCache = remember { mutableMapOf<String, List<Double>>() }
+    val priorLock = remember { Any() }
     // 邻月记录缓存：冷启动第一下翻页卡，是因为 MonthPage 里 Engine.ensureMonth 跑在主线程上
     // （第一次还要付类加载和 JIT 的钱，实测 120~190ms）。这里把当前月±1 先在后台算好放进缓存，
     // 翻页时直接命中，主线程只剩画格子。
@@ -582,15 +586,25 @@ private fun AppBody(
         }
     }
 
-    fun priorPayables(ym: YearMonth): List<Double> = (1 until ym.monthValue).map { m ->
-        priorCache.getOrPut("${ym.year}-$m-${store.curPerson}") {
-            if (!store.isActive(ym.year, m)) settings.fixed
-            else Engine.compute(
-                YearMonth.of(ym.year, m),
-                store.loadMonth(ym.year, m),
-                settings,
-                emptyList()
-            ).shouldPay
+    fun priorPayables(ym: YearMonth): List<Double> {
+        val need = ym.monthValue - 1
+        if (need <= 0) return emptyList()
+        synchronized(priorLock) {
+            val key = "${ym.year}-${store.curPerson}-$recSig"
+            val had = priorCache[key].orEmpty()
+            if (had.size >= need) return had.subList(0, need).toList()
+            val more = (had.size + 1..need).map { m ->
+                if (!store.isActive(ym.year, m)) settings.fixed
+                else Engine.compute(
+                    YearMonth.of(ym.year, m),
+                    store.loadMonth(ym.year, m),
+                    settings,
+                    emptyList()
+                ).shouldPay
+            }
+            val full = had + more
+            priorCache[key] = full
+            return full.subList(0, need).toList()
         }
     }
 
@@ -613,10 +627,13 @@ private fun AppBody(
         // 手指刚松开的那一下别抢 CPU：等页面彻底静止再算，宁可晚 80ms 出数
         delay(80)
         val t0 = System.nanoTime()
-        val (recs, act, sum, ex) = withContext(Dispatchers.Default) {
+        // 第一段只算「画格子要的东西」：记录本身、是否启用、附加项。
+        // 以前这一趟里还顺手算整月结算（含前面每个月的应付合计），
+        // 结果就是色块要等钱算完才肯出来。现在拆开：格子先上屏，钱在后面补。
+        val (recs, act, ex0) = withContext(Dispatchers.Default) {
             val isAct = store.isActive(pageYm.year, pageYm.monthValue)
-            val ex0 = store.loadExtras(pageYm.year, pageYm.monthValue)
-            if (isAct) {
+            val ex = store.loadExtras(pageYm.year, pageYm.monthValue)
+            val map: Map<LocalDate, DayRecord> = if (isAct) {
                 val m = store.loadMonth(pageYm.year, pageYm.monthValue)
                 val before = m.size
                 // 手点一天改出来的月份不按模板补：只有导入 / 自动全勤 / 重排过的月份才铺满
@@ -624,28 +641,41 @@ private fun AppBody(
                 val filled = if (patternMonth) Engine.ensureMonth(pageYm, settings, m, true) else m
                 // 没补出新日期就不要写一遍盘（以前每翻到已启用月份都白写一次 sp）
                 if (filled.size != before) store.saveMonth(pageYm.year, pageYm.monthValue, filled)
-                val r = filled.toMap()
-                Loaded(
-                    r, true,
-                    Engine.compute(pageYm, r, settings, priorPayables(pageYm), store.taxOf(pageYm.year, pageYm.monthValue)),
-                    ex0
-                )
+                filled.toMap()
             } else {
-                val r = Engine.ensureMonth(pageYm, settings, mutableMapOf(), false).toMap()
-                Loaded(r, false, null, ex0)
+                Engine.ensureMonth(pageYm, settings, mutableMapOf(), false).toMap()
             }
+            Triple(map, isAct, ex)
         }
         records = recs
         recordsYm = pageYm
         active = act
-        summary = sum
-        extras = ex
+        extras = ex0
         onReady()
-        com.shuaiqi.shiftpay.core.Dbg.log(
-            "CALC",
-            "${pageYm.year}-${pageYm.monthValue} ${if (act) "已启用" else "未启用"} " +
-                "${recs.size} 天 ${(System.nanoTime() - t0) / 1_000_000}ms"
-        )
+        val gridMs = (System.nanoTime() - t0) / 1_000_000
+        if (act) {
+            // 第二段算钱，单独计时：以后再看到几百毫秒，能一眼分清是补月还是结算
+            val t1 = System.nanoTime()
+            val sum = withContext(Dispatchers.Default) {
+                Engine.compute(
+                    pageYm, recs, settings, priorPayables(pageYm),
+                    store.taxOf(pageYm.year, pageYm.monthValue)
+                )
+            }
+            // 这期间用户可能又翻走了，别把旧月份的钱贴到新月份上
+            if (recordsYm == pageYm) summary = sum
+            com.shuaiqi.shiftpay.core.Dbg.log(
+                "CALC",
+                "${pageYm.year}-${pageYm.monthValue} 已启用 ${recs.size} 天 " +
+                    "grid=${gridMs}ms money=${(System.nanoTime() - t1) / 1_000_000}ms"
+            )
+        } else {
+            summary = null
+            com.shuaiqi.shiftpay.core.Dbg.log(
+                "CALC",
+                "${pageYm.year}-${pageYm.monthValue} 未启用 ${recs.size} 天 grid=${gridMs}ms"
+            )
+        }
     }
 
     // 运行日志：接上持久化，闪退后还能从「我的 → 运行日志」里复制出来
@@ -2262,9 +2292,14 @@ private fun CalendarTab(
     }
     val zoomScope = rememberCoroutineScope()
     val zoomJob = remember { arrayOfNulls<Job>(1) }
+    // 过渡动画是否在跑。年历墙的竖向滚动挂在这个标记上：
+    // 日志里每次捏合后面都跟一串 [YSCROLL]，就是手指还在屏上、列表已经在滚了
+    var zoomBusy by remember { mutableStateOf(false) }
     fun zoomTo(target: Float, dur: Int, onDone: (() -> Unit)? = null) {
         zoomJob[0]?.cancel()
         zoomJob[0] = zoomScope.launch {
+            zoomBusy = true
+            try {
             animate(
                 initialValue = zoomProg,
                 targetValue = target,
@@ -2288,6 +2323,9 @@ private fun CalendarTab(
             // 而月历卡那时还是全透明的，中间就露出半秒空屏（录屏里那段空白就是它）
             if (target <= 0f) yearBuilt = false
             onDone?.invoke()
+            } finally {
+                zoomBusy = false
+            }
         }
     }
     LaunchedEffect(yearView, oneShot) {
@@ -2444,6 +2482,11 @@ private fun CalendarTab(
         // 那一段的点击原本还归月历管，手指一抬正好落在日期格上就是误触。
         // 用 derivedStateOf 是为了只在跨过这个阈值时重组一次，不是每帧
         val monthTouch by remember { derivedStateOf { monthHot && zoomProg <= 0.02f } }
+        // 年历墙什么时候收竖向滚动：只在稳态（贴着 0 或贴着 1）。过渡途中一律锁，
+        // 不然手指还按在屏上、列表已经在滚，就是「一边缩放一边滚」那种错位感
+        val wallTouch by remember {
+            derivedStateOf { !zoomBusy && (zoomP() <= 0.02f || zoomP() >= 0.999f) }
+        }
         // 两张层的绘制缓存：过渡时每帧只变 alpha 和缩放，不该让底下的内容重画。
         // 月历卡是玻璃 + 一整月 Canvas，年历墙是 12 块 Canvas——每帧重画就是掉帧的根源
         val wallLayer = rememberGraphicsLayer()
@@ -2578,8 +2621,9 @@ private fun CalendarTab(
             }
             LazyColumn(
                 state = listState,
-                // 不能再挂 userScrollEnabled = yearView：万一状态没跟上（跟手进来但没落定），
-                // 列表就整块死掉。这层本来只在年视图里看得见，常开即可。
+                // 不挂 userScrollEnabled = yearView（状态没跟上时整块会死），
+                // 挂「稳态」：贴住 0 或 1 才收手，过渡里锁住
+                userScrollEnabled = wallTouch,
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
@@ -7578,7 +7622,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("记班了", color = TextMain, style = IosType.headline)
                         Spacer(Modifier.height(3.dp))
-                        Text("版本 $APP_VERSION · 构建 138", color = TextDim, style = IosType.caption)
+                        Text("版本 $APP_VERSION · 构建 139", color = TextDim, style = IosType.caption)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -8239,7 +8283,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "138", last = true)
+            IosRow("构建号", "139", last = true)
         }
 
         IosSection(

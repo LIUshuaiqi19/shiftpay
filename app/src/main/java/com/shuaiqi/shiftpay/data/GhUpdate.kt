@@ -87,6 +87,55 @@ object GhUpdate {
         if (preview) runCatching { byAtom() }.getOrNull()?.let { return@withContext it }
         runCatching { byRedirect() }.getOrNull()
             ?: runCatching { byApi() }.getOrNull()
+            ?: runCatching { byStatic() }.getOrNull()
+    }
+
+    /**
+     * 最后一条退路：仓库根目录里手写的 version.json，走 jsDelivr 的 CDN。
+     *
+     * Releases 页面和 api.github.com 在国内都不稳（限速、限配额、DNS 污染都可能），
+     * 这个文件是纯静态的，CDN 上缓存几分钟，没有配额概念。发版脚本顺手改一下就行。
+     * 读不到就返回 null，界面照旧显示「查不到」。
+     */
+    private fun byStatic(): Release? {
+        val urls = listOf(
+            "https://cdn.jsdelivr.net/gh/$OWNER/$REPO@main/version.json",
+            "https://raw.githubusercontent.com/$OWNER/$REPO/main/version.json"
+        )
+        for (u in urls) {
+            val got = runCatching {
+                val conn = (URL(u).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "jibanle-android")
+                }
+                try {
+                    if (conn.responseCode != 200) return@runCatching null
+                    JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull() ?: continue
+            val tag = got.optString("tag", "").trim()
+            if (tag.isBlank()) continue
+            val (base, kindByTag) = parseTag(tag)
+            val kind = when (got.optString("kind").uppercase()) {
+                "FORCE" -> Kind.FORCE
+                "NOTICE" -> Kind.NOTICE
+                "NORMAL" -> Kind.NORMAL
+                else -> kindByTag
+            }
+            return Release(
+                tag = tag,
+                version = got.optString("version").ifBlank { base.trimStart('v', 'V') },
+                notes = got.optString("notes", ""),
+                apkUrl = got.optString("apk").ifBlank { "$PAGE/releases/download/$tag/jibanle-$tag.apk" },
+                pageUrl = got.optString("page", "$PAGE/releases/tag/$tag"),
+                sizeBytes = got.optLong("size", 0L),
+                kind = kind
+            )
+        }
+        return null
     }
 
     /**
