@@ -125,6 +125,33 @@ object Updater {
         }
     }
 
+    /**
+     * 下载 + 校验，两个入口（启动弹窗、检查更新页）共用同一份逻辑。
+     * @return Pair(文件, 错误文案)：成功时错误为 null；失败时文件为 null，文案可以直接显示给用户。
+     */
+    suspend fun prepare(ctx: Context, url: String, onProgress: (Int) -> Unit): Pair<File?, String?> {
+        if (url.isBlank()) return null to "这个 release 没挂安装包，只能去浏览器里下"
+        if (!canInstall(ctx)) {
+            openInstallSetting(ctx)
+            return null to "先去打开「允许安装未知应用」，回来再点一次"
+        }
+        val f = download(ctx, url, onProgress).getOrElse { e ->
+            clearNote(ctx)
+            return null to "下载失败：${e.message ?: "网络不通"}"
+        }
+        val sha = signerSha256(ctx, f)
+        if (sha == null) {
+            f.delete(); clearNote(ctx)
+            return null to "这个包读不出来，可能下坏了，重下一次"
+        }
+        if (!sha.equals(SIGNER_SHA256, ignoreCase = true)) {
+            f.delete(); clearNote(ctx)
+            return null to "签名对不上，不是官方包，已经删掉了"
+        }
+        clearNote(ctx)
+        return f to null
+    }
+
     /** 通知栏进度：没给通知权限就静默失败，弹窗里还有一份进度 */
     private fun progressNote(ctx: Context, pct: Int) {
         if (pct % 5 != 0 && pct != 100) return

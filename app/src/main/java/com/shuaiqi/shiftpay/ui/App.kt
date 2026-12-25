@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.25"
+private const val APP_VERSION = "3.26"
 
 /**
  * 公告正文写死在 App 里。
@@ -7574,7 +7574,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("记班了", color = TextMain, style = IosType.headline)
                         Spacer(Modifier.height(3.dp))
-                        Text("版本 $APP_VERSION · 构建 136", color = TextDim, style = IosType.caption)
+                        Text("版本 $APP_VERSION · 构建 137", color = TextDim, style = IosType.caption)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -8013,30 +8013,13 @@ private fun UpdateDialog(release: GhUpdate.Release, onClose: () -> Unit) {
         err = null
         pct = 0
         scope.launch {
-            val r = com.shuaiqi.shiftpay.core.Updater.download(ctx, release.apkUrl) { pct = it }
-            val f = r.getOrElse { e ->
+            val (f, msg) = com.shuaiqi.shiftpay.core.Updater.prepare(ctx, release.apkUrl) { pct = it }
+            if (f == null) {
                 pct = -1
-                com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
-                err = "下载失败：${e.message ?: "网络不通"}"
+                err = msg
                 return@launch
             }
             pct = 101
-            val sha = com.shuaiqi.shiftpay.core.Updater.signerSha256(ctx, f)
-            if (sha == null) {
-                f.delete()
-                pct = -1
-                com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
-                err = "这个包读不出来，可能下坏了，重下一次"
-                return@launch
-            }
-            if (!sha.equals(com.shuaiqi.shiftpay.core.Updater.SIGNER_SHA256, ignoreCase = true)) {
-                f.delete()
-                pct = -1
-                com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
-                err = "签名对不上，不是官方包，已经删掉了"
-                return@launch
-            }
-            com.shuaiqi.shiftpay.core.Updater.clearNote(ctx)
             val go = com.shuaiqi.shiftpay.core.Updater.install(ctx, f)
             if (go.isSuccess) {
                 pct = 102
@@ -8213,6 +8196,10 @@ private fun SubUpdate(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var release by remember { mutableStateOf<GhUpdate.Release?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // 应用内更新：-1 没开始，0..100 下载中，101 校验/等待系统安装器
+    var pct by remember { mutableStateOf(-1) }
+    var updErr by remember { mutableStateOf<String?>(null) }
+    var installed by remember { mutableStateOf(false) }
     val nPrefs = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
     var muted by remember { mutableStateOf(nPrefs.getBoolean("noticeMute", false)) }
 
@@ -8248,7 +8235,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "136", last = true)
+            IosRow("构建号", "137", last = true)
         }
 
         IosSection(
@@ -8290,9 +8277,92 @@ private fun SubUpdate(onBack: () -> Unit) {
                     ) { check() }
                     if (hasNew) {
                         Spacer(Modifier.width(10.dp))
-                        IosButton("下载 ${release!!.tag}", IosButtonStyle.Filled, Modifier.weight(1f)) {
-                            openUrl(release!!.apkUrl.ifBlank { release!!.pageUrl })
+                        IosButton(
+                            when {
+                                pct in 0..100 -> "下载中 $pct%"
+                                pct == 101 -> "校验中…"
+                                installed -> "已开始安装"
+                                else -> "下载并安装"
+                            },
+                            IosButtonStyle.Filled,
+                            Modifier.weight(1f),
+                            enabled = pct < 0
+                        ) {
+                            val r = release ?: return@IosButton
+                            updErr = null
+                            installed = false
+                            pct = 0
+                            scope.launch {
+                                val (f, msg) =
+                                    com.shuaiqi.shiftpay.core.Updater.prepare(ctx, r.apkUrl) { pct = it }
+                                if (f == null) {
+                                    pct = -1
+                                    updErr = msg
+                                    return@launch
+                                }
+                                pct = 101
+                                val go = com.shuaiqi.shiftpay.core.Updater.install(ctx, f)
+                                if (go.isSuccess) {
+                                    installed = true
+                                } else {
+                                    updErr = "唤起安装器失败：${go.exceptionOrNull()?.message ?: "系统拦了"}"
+                                }
+                                pct = -1
+                            }
                         }
+                    }
+                }
+                // 进度条 + 结果：和启动弹窗一致，失败了也给浏览器这条退路
+                if (pct in 0..100) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(LocalPalette.current.hairline)
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(pct / 100f)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Blue)
+                        )
+                    }
+                }
+                if (installed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("安装包已下载并校验通过，跟着系统的安装提示点就行。", color = Green, style = IosType.caption2)
+                }
+                if (updErr != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(updErr!!, color = Red, style = IosType.caption2)
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { openUrl(release?.apkUrl ?: release?.pageUrl.orEmpty()) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("改成在浏览器里下载", color = Blue, fontSize = 13.sp)
+                    }
+                }
+                if (hasNew) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { openUrl(release?.pageUrl.orEmpty()) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("打开 Release 页面", color = TextDim, fontSize = 12.sp)
                     }
                 }
             }
