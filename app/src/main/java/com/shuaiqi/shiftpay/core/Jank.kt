@@ -18,6 +18,9 @@ object Jank {
     /** 超过这个时长算掉帧（60Hz 的预算是 16.6ms，留一点余量给 vsync 抖动） */
     private const val SLOW_MS = 22.0
 
+    /** 超过这个间隔就当「App 不在前台」：正常一帧再卡也卡不到一秒半 */
+    private const val PAUSE_MS = 1500.0
+
     /** 一秒最多写这么多条，避免真卡死的时候日志自己把主线程拖住 */
     private const val MAX_PER_SEC = 12
 
@@ -38,6 +41,13 @@ object Jank {
             lastFrame = frameTimeNanos
             if (prev != 0L) {
                 val ms = (frameTimeNanos - prev) / 1_000_000.0
+                // 切后台、锁屏、分屏挂起时不出帧，这一段间隔会被算成「一帧卡了几十秒」——
+                // 日志里那些 13475ms、449862ms 全是这么来的，混在里面会把真掉帧的判断带偏。
+                // 超过 1.5 秒一律当成「App 不在前台」，单独记一行，不进掉帧统计
+                if (ms >= PAUSE_MS) {
+                    Dbg.log("JANK", "后台 ${"%.1f".format(ms / 1000.0)}s 无帧（不计）")
+                    return
+                }
                 if (ms >= SLOW_MS) {
                     val now = System.currentTimeMillis()
                     if (now - lastWindow > 1000L) {

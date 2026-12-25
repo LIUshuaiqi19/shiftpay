@@ -1,9 +1,9 @@
 {
-  "tag": "v3.28",
-  "version": "3.28",
+  "tag": "v3.29",
+  "version": "3.29",
   "kind": "NORMAL",
-  "notes": "翻月不等钱：格子先出来，结算后面补；过渡里年历墙不再跟着手指乱滚；更新检查多一条静态兜底。",
-  "apk": "https://github.com/LIUshuaiqi19/shiftpay/releases/download/v3.28/jibanle-v3.28.apk",
-  "page": "https://github.com/LIUshuaiqi19/shiftpay/releases/tag/v3.28",
+  "notes": "掉帧日志不再把切后台算成卡顿；过渡期玻璃降到纯色；结算慢过 120ms 单独记一条。",
+  "apk": "https://github.com/LIUshuaiqi19/shiftpay/releases/download/v3.29/jibanle-v3.29.apk",
+  "page": "https://github.com/LIUshuaiqi19/shiftpay/releases/tag/v3.29",
   "size": 2473952
 }

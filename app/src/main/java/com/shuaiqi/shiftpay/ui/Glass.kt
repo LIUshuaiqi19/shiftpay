@@ -61,6 +61,17 @@ import kotlin.math.roundToInt
  * - 磨砂：一层雾面底（高不透明度）+ 顶部一层极淡的霜 + 0.8px 白边，不折射、不透影
  * - 扁平：纯色卡片 + 1px 细边，没有投影、没有高光，圆角收一档
  */
+/**
+ * 过渡动画期间的玻璃降级开关。
+ *
+ * 捏合进来的那 200~480ms 里，两张层同时在画、每帧都在变透明度：玻璃的多段渐变、
+ * 上下内暗、一圈 rim、折射收边全是逐帧开销。这段时间只留「本体 + 一圈细边」，
+ * 动画一停立刻恢复。日志里掉帧最密的就是这一段。
+ */
+object GlassPerf {
+    var fast by mutableStateOf(false)
+}
+
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
@@ -203,6 +214,8 @@ private fun LiquidPanel(
 ) {
     val p = LocalPalette.current
     val glass = LocalGlassBackdrop.current
+    // 动画期间走精简绘制：只画本体和一圈细边
+    val fast = GlassPerf.fast
     val strength = glass.strength.coerceIn(0.5f, 1.5f)
     val tint = glass.tint.coerceIn(0f, 1f)
     val shape = if (circle) CircleShape else RoundedCornerShape(radius.dp)
@@ -299,6 +312,17 @@ private fun LiquidPanel(
                         if (bg != null) drawBgCover(bg.bmp, w, h, bg.fx, bg.fy, bg.zoom)
                         // 1 玻璃本体（染色）
                         drawRoundRect(brush = body, cornerRadius = corner)
+                        // 动画期间到此为止：下面那几层是氛围，不是结构，掉帧时先舍它们
+                        if (fast) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = if (p.dark) 0.07f else 0.30f),
+                                topLeft = Offset(0.5f, 0.5f),
+                                size = Size((w - 1f).coerceAtLeast(0f), (h - 1f).coerceAtLeast(0f)),
+                                cornerRadius = corner,
+                                style = Stroke(width = 1f)
+                            )
+                            return@onDrawBehind
+                        }
                         // 2 厚度与内暗
                         drawRect(brush = topGlow, size = Size(w, thick))
                         drawRect(

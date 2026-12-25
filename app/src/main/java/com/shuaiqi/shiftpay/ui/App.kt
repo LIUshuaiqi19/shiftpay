@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.28"
+private const val APP_VERSION = "3.29"
 
 /**
  * 公告正文写死在 App 里。
@@ -570,7 +570,10 @@ private fun AppBody(
     // 预热：页面落定就把左右各一个月在后台算出来（不含当前月，当前月有专门那条链路）
     LaunchedEffect(pageIndex, recSig) {
         val sig = recSig
-        withContext(Dispatchers.Default) {
+        val warmed = withContext(Dispatchers.Default) {
+            // 先在后台算进局部表，回主线程再写 monthRecCache：
+            // 它是 SnapshotStateMap，后台线程直接写会撞上 Compose 的快照读写
+            val out = HashMap<String, Map<LocalDate, DayRecord>>(4)
             for (i in (pageIndex - 1)..(pageIndex + 1)) {
                 if (i !in months.indices || i == pageIndex) continue
                 val ym = months[i]
@@ -580,10 +583,13 @@ private fun AppBody(
                 if (monthRecCache.containsKey(k)) continue
                 val act = store.isActive(ym.year, ym.monthValue)
                 val m = store.loadMonth(ym.year, ym.monthValue)
-                monthRecCache[k] = if (!act || store.isPatternMonth(ym.year, ym.monthValue))
+                out[k] = if (!act || store.isPatternMonth(ym.year, ym.monthValue))
                     Engine.ensureMonth(ym, settings, m, act).toMap() else m.toMap()
             }
+            out
         }
+        // 主线程落进 state map：一次写入，订阅方只重组一次
+        monthRecCache.putAll(warmed)
     }
 
     fun priorPayables(ym: YearMonth): List<Double> {
@@ -664,11 +670,18 @@ private fun AppBody(
             }
             // 这期间用户可能又翻走了，别把旧月份的钱贴到新月份上
             if (recordsYm == pageYm) summary = sum
+            val moneyMs = (System.nanoTime() - t1) / 1_000_000
             com.shuaiqi.shiftpay.core.Dbg.log(
                 "CALC",
                 "${pageYm.year}-${pageYm.monthValue} 已启用 ${recs.size} 天 " +
-                    "grid=${gridMs}ms money=${(System.nanoTime() - t1) / 1_000_000}ms"
+                    "grid=${gridMs}ms money=${moneyMs}ms"
             )
+            // 超过这个阈值单独记一条：翻月时人能感觉到的那一下基本都在这里
+            if (moneyMs > 120 || gridMs > 120) {
+                com.shuaiqi.shiftpay.core.Dbg.log(
+                    "SLOW", "${pageYm.year}-${pageYm.monthValue} grid=${gridMs}ms money=${moneyMs}ms"
+                )
+            }
         } else {
             summary = null
             com.shuaiqi.shiftpay.core.Dbg.log(
@@ -748,16 +761,19 @@ private fun AppBody(
                     reloadKey++
                 }
             }
-            withContext(Dispatchers.Default) {
+            val filled = withContext(Dispatchers.Default) {
                 val s2 = settings
+                val acc = LinkedHashMap<String, Map<LocalDate, DayRecord>>(12)
                 for (m in 1..12) {
                     val ym = YearMonth.of(y, m)
                     val a2 = store.isActive(y, m)
                     val mm = store.loadMonth(y, m)
-                    monthRecCache["$ym|$recSig"] =
+                    acc["$ym|$recSig"] =
                         (if (!a2 || store.isPatternMonth(y, m)) Engine.ensureMonth(ym, s2, mm, a2) else mm).toMap()
                 }
+                acc
             }
+            monthRecCache.putAll(filled)
             earlyLoaded = earlyLoaded + y
             loading = null
             reloadKey++
@@ -778,16 +794,19 @@ private fun AppBody(
                     reloadKey++
                 }
             }
-            withContext(Dispatchers.Default) {
+            val filled = withContext(Dispatchers.Default) {
                 val s2 = settings
+                val acc = LinkedHashMap<String, Map<LocalDate, DayRecord>>(12)
                 for (m in 1..12) {
                     val ym = YearMonth.of(y, m)
                     val a2 = store.isActive(y, m)
                     val mm = store.loadMonth(y, m)
-                    monthRecCache["$ym|$recSig"] =
+                    acc["$ym|$recSig"] =
                         (if (!a2 || store.isPatternMonth(y, m)) Engine.ensureMonth(ym, s2, mm, a2) else mm).toMap()
                 }
+                acc
             }
+            monthRecCache.putAll(filled)
             store.addRenderYear(y)
             renderYears = store.renderYears
             loading = null
@@ -2487,6 +2506,12 @@ private fun CalendarTab(
         val wallTouch by remember {
             derivedStateOf { !zoomBusy && (zoomP() <= 0.02f || zoomP() >= 0.999f) }
         }
+        // 过渡途中（离开两端任意一端）把玻璃降级成纯色：这 200~480ms 里两张层同时在画，
+        // 每帧还在变透明度，玻璃那几层渐变就是纯开销。用 derivedStateOf 只在一进一出时翻两次
+        val glassFast by remember {
+            derivedStateOf { zoomBusy || (zoomP() > 0.02f && zoomP() < 0.998f) }
+        }
+        LaunchedEffect(glassFast) { com.shuaiqi.shiftpay.ui.GlassPerf.fast = glassFast }
         // 两张层的绘制缓存：过渡时每帧只变 alpha 和缩放，不该让底下的内容重画。
         // 月历卡是玻璃 + 一整月 Canvas，年历墙是 12 块 Canvas——每帧重画就是掉帧的根源
         val wallLayer = rememberGraphicsLayer()
@@ -7622,7 +7647,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("记班了", color = TextMain, style = IosType.headline)
                         Spacer(Modifier.height(3.dp))
-                        Text("版本 $APP_VERSION · 构建 139", color = TextDim, style = IosType.caption)
+                        Text("版本 $APP_VERSION · 构建 140", color = TextDim, style = IosType.caption)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -8283,7 +8308,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "139", last = true)
+            IosRow("构建号", "140", last = true)
         }
 
         IosSection(
