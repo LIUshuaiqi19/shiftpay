@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.24"
+private const val APP_VERSION = "3.25"
 
 /**
  * 公告正文写死在 App 里。
@@ -265,7 +265,11 @@ fun App() {
     ShiftTint.apply(settings.cDay, settings.cMid, settings.cNight, settings.cRest)
 
     // 详细日志开关：只影响埋点密度，和算钱无关
-    SideEffect { com.shuaiqi.shiftpay.core.Dbg.verbose = settings.labDetailLog }
+    SideEffect {
+        com.shuaiqi.shiftpay.core.Dbg.verbose = settings.labDetailLog
+        // 详细日志开着的时候顺手观测掉帧：超过 22ms 的帧写一行 [JANK]，卡在哪一页有据可查
+        com.shuaiqi.shiftpay.core.Jank.setEnabled(settings.labDetailLog)
+    }
 
     // 玻璃采样的运行参数（采样质量 / 通透度 / 光学强度）：设置改一下，整页玻璃跟着变
     val backdrop = remember { GlassBackdropState() }
@@ -3044,7 +3048,7 @@ private fun MonthInfoCard(
     enabled: Boolean = true
 ) {
     val p = LocalPalette.current
-    val fests = remember(ym, Calendar.version) { Calendar.festsIn(ym) }
+    val fests = remember(ym, Calendar.versionState.value) { Calendar.festsIn(ym) }
     // 农历只认「今天」，不是当前翻到的那个月：读者想知道的是今天初几
     val lunar = remember { Lunar.of(LocalDate.now()) }
     // 外面再包一层：这个卡片必须和月历卡同样宽。
@@ -7570,7 +7574,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("记班了", color = TextMain, style = IosType.headline)
                         Spacer(Modifier.height(3.dp))
-                        Text("版本 $APP_VERSION · 构建 135", color = TextDim, style = IosType.caption)
+                        Text("版本 $APP_VERSION · 构建 136", color = TextDim, style = IosType.caption)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -8244,7 +8248,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "135", last = true)
+            IosRow("构建号", "136", last = true)
         }
 
         IosSection(

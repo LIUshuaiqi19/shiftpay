@@ -21,9 +21,13 @@ class MainActivity : ComponentActivity() {
         // 从点图标到第一帧之间，系统画的就是这块底色，所以没有白屏、也没有黑屏闪一下。
         applyWindowBackground()
         hookCrashLog()
-        // 节假日/调休数据从 assets/holidays/*.json 载入，读不到就用内置表
+        // 节假日/调休数据从 assets/holidays/*.json 载入，读不到就用内置表。
+        // 这一步以前卡在 onCreate 里同步做（28 个文件解码 + JSON 解析），是冷启动最贵的一段；
+        // 现在甩到后台线程：日历先按星期规则画出来，装完 Calendar.versionState 一变自动重画。
         // 兜一层：假期表再有问题也不能把启动打断（v2.75 就是 statutory.json 被当成年份文件解析，直接白屏闪退）
-        runCatching { Calendar.install(applicationContext) }
+        Thread {
+            runCatching { Calendar.install(applicationContext) }
+        }.start()
         setContent { App() }
     }
 

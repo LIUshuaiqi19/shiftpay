@@ -171,7 +171,7 @@ fun MonthCalendar(
     festList: Boolean = true
 ) {
     val today = LocalDate.now()
-    val fests = remember(ym, Calendar.version) { Calendar.festsIn(ym) }
+    val fests = remember(ym, Calendar.versionState.value) { Calendar.festsIn(ym) }
 
     val leading = monthLead(ym)
     val days = ym.lengthOfMonth()

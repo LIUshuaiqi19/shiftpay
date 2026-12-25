@@ -102,6 +102,14 @@ object Calendar {
         private set
 
     /**
+     * 同一个版本号的 Compose 镜像。
+     *
+     * 节假日表现在是**后台**载入的（28 个 JSON 在主线程解析是冷启动最贵的一步），
+     * 载完得让日历自己重画一遍。普通 Int 读在组合里不会订阅，必须走 State 才会触发重组。
+     */
+    val versionState = androidx.compose.runtime.mutableStateOf(0)
+
+    /**
      * 载入节假日：先读 assets 里的年份 JSON，再用 filesDir 里联网下载的覆盖同一年
      * （联网那份更新，assets 那份只当兜底）。只做一次。
      */
@@ -122,6 +130,7 @@ object Calendar {
         val next = buildSnap(loaded.first, loaded.second)
         snap = next
         version++
+        versionState.value = version
     }
 
     private fun loadAll(ctx: Context): Pair<List<Fest>, Set<String>>? {
