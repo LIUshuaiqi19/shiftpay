@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.26"
+private const val APP_VERSION = "3.27"
 
 /**
  * 公告正文写死在 App 里。
@@ -7440,7 +7440,14 @@ private fun SubLogs(onBack: () -> Unit) {
     val clip = LocalClipboardManager.current
     var tick by remember { mutableStateOf(0) }
     val text = remember(tick) { com.shuaiqi.shiftpay.core.Dbg.dump() }
-    var msg by remember { mutableStateOf<String?>(null) }
+    // 复制完按钮自己变一下：底下一行绿字太容易被忽略
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
 
     SubPage("运行日志", onBack) {
         IosSection(
@@ -7451,9 +7458,14 @@ private fun SubLogs(onBack: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IosButton("复制全部", IosButtonStyle.Filled, Modifier.weight(1f)) {
+                IosButton(
+                    if (copied) "已复制 ${com.shuaiqi.shiftpay.core.Dbg.count()} 条" else "复制全部",
+                    if (copied) IosButtonStyle.Tinted else IosButtonStyle.Filled,
+                    Modifier.weight(1f)
+                ) {
                     clip.setText(AnnotatedString(com.shuaiqi.shiftpay.core.Dbg.dump()))
-                    msg = "已复制 ${com.shuaiqi.shiftpay.core.Dbg.count()} 条日志"
+                    copied = true
+                    Flash.show("日志已复制，直接粘进聊天框就行")
                 }
                 IosButton("刷新", IosButtonStyle.Gray, Modifier.weight(1f)) { tick++ }
             }
@@ -7464,7 +7476,7 @@ private fun SubLogs(onBack: () -> Unit) {
                 IosButton("清空", IosButtonStyle.Gray, Modifier.weight(1f)) {
                     com.shuaiqi.shiftpay.core.Dbg.clear()
                     tick++
-                    msg = "已清空"
+                    Flash.show("日志已清空")
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -7521,14 +7533,6 @@ private fun SubLogs(onBack: () -> Unit) {
                 }
             }
         }
-        if (msg != null) {
-            Text(
-                msg!!,
-                color = Green,
-                style = IosType.caption,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-            )
-        }
     }
 }
 
@@ -7574,7 +7578,7 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("记班了", color = TextMain, style = IosType.headline)
                         Spacer(Modifier.height(3.dp))
-                        Text("版本 $APP_VERSION · 构建 137", color = TextDim, style = IosType.caption)
+                        Text("版本 $APP_VERSION · 构建 138", color = TextDim, style = IosType.caption)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -8235,7 +8239,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "137", last = true)
+            IosRow("构建号", "138", last = true)
         }
 
         IosSection(
@@ -8438,8 +8442,48 @@ private fun SubUpdate(onBack: () -> Unit) {
  */
 @Composable
 private fun SubDonate(onBack: () -> Unit) {
+    val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+
+    // 存图：8/9 要存储权限，10 以后 MediaStore 直接写，不弹任何框
+    var pending by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    fun doSave(id: Int, name: String) {
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                com.shuaiqi.shiftpay.core.Saver.saveDrawable(ctx, id, name)
+            }
+            Flash.show(
+                r.fold(
+                    { "已存到 $it" },
+                    { "没存上：${it.message ?: "系统不让写相册"}" }
+                )
+            )
+        }
+    }
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        val p = pending
+        pending = null
+        if (ok && p != null) doSave(p.first, p.second) else if (!ok) Flash.show("没给存储权限，存不进相册")
+    }
+    fun save(id: Int, name: String) {
+        if (com.shuaiqi.shiftpay.core.Saver.needsPerm(ctx)) {
+            pending = id to name
+            permLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            doSave(id, name)
+        }
+    }
+
     SubPage("打赏", onBack) {
         IosSection(
             header = "先说清楚",
@@ -8456,7 +8500,7 @@ private fun SubDonate(onBack: () -> Unit) {
 
         IosSection(
             header = "微信",
-            footer = "微信「扫一扫 → 相册」选这张图。"
+            footer = "存进相册后，微信「扫一扫 → 相册」选这张图。"
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -8471,12 +8515,16 @@ private fun SubDonate(onBack: () -> Unit) {
                         .heightIn(max = 320.dp)
                         .clip(RoundedCornerShape(12.dp))
                 )
+                Spacer(Modifier.height(12.dp))
+                IosButton("保存到相册", IosButtonStyle.Gray, Modifier.fillMaxWidth()) {
+                    save(R.drawable.qr_wechat, "微信收款码")
+                }
             }
         }
 
         IosSection(
             header = "支付宝",
-            footer = "支付宝「扫一扫 → 相册」选这张图。"
+            footer = "存进相册后，支付宝「扫一扫 → 相册」选这张图。"
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -8491,6 +8539,10 @@ private fun SubDonate(onBack: () -> Unit) {
                         .heightIn(max = 320.dp)
                         .clip(RoundedCornerShape(12.dp))
                 )
+                Spacer(Modifier.height(12.dp))
+                IosButton("保存到相册", IosButtonStyle.Gray, Modifier.fillMaxWidth()) {
+                    save(R.drawable.qr_alipay, "支付宝收款码")
+                }
             }
         }
 
@@ -8520,6 +8572,7 @@ private fun SubDonate(onBack: () -> Unit) {
                 onClick = {
                     clip.setText(AnnotatedString(DONATE_MAIL))
                     copied = true
+                    Flash.show("邮箱已复制")
                 },
                 tail = {
                     Spacer(Modifier.width(8.dp))

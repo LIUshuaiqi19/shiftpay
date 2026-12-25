@@ -1,10 +1,15 @@
 package com.shuaiqi.shiftpay.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -38,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.Alignment
@@ -392,6 +398,78 @@ fun IosPage(
                 )
         )
         IosHeader(title, subtitle, onBack, trailing)
+        // 轻提示浮在内容上面，不占布局：底部深色胶囊，响一下就自己走
+        FlashPill(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 44.dp)
+        )
+    }
+}
+
+/**
+ * 一闪而过的提示条（iOS 那种深色胶囊）。
+ *
+ * 为什么不用 Snackbar：Snackbar 挂在根 Scaffold 上，二级页拿不到；
+ * 而且它会把内容顶起来。这里做成浮层，任何页面调一行 Flash.show("已复制") 就行，
+ * 状态放在对象里，页面重组不会把它弄丢。
+ */
+object Flash {
+    var text by mutableStateOf<String?>(null)
+        private set
+
+    /** 每次 show 都加一，同一条消息连按两次也能重新弹出。 */
+    var token by mutableStateOf(0)
+        private set
+
+    fun show(msg: String) {
+        text = msg
+        token++
+    }
+
+    fun hide() {
+        text = null
+    }
+}
+
+@Composable
+fun FlashPill(modifier: Modifier = Modifier) {
+    val msg = Flash.text
+    val tok = Flash.token
+    LaunchedEffect(tok) {
+        if (msg != null) {
+            delay(1900)
+            Flash.hide()
+        }
+    }
+    AnimatedVisibility(
+        visible = msg != null,
+        enter = fadeIn(tween(150)) + slideInVertically(tween(220)) { it / 2 },
+        exit = fadeOut(tween(130)) + slideOutVertically(tween(150)) { it / 2 },
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .shadow(14.dp, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xF01C1C1E))
+                .padding(start = 14.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color(0xFF30D158),
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                msg ?: "",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
     }
 }
 
