@@ -190,7 +190,7 @@ import kotlinx.coroutines.withContext
 private const val TAB_COUNT = 4
 
 /** 版本名：About / 更新页 / 我的页三处显示都用它，升版只改这一行 */
-private const val APP_VERSION = "3.22"
+private const val APP_VERSION = "3.23"
 
 /**
  * 公告正文写死在 App 里。
@@ -288,7 +288,9 @@ fun App() {
     fun noticeSeen() = noticePrefs().getString("noticeSeen", "").orEmpty()
     fun noticeMuted() = noticePrefs().getBoolean("noticeMute", false)
     LaunchedEffect(Unit) {
-        val r = runCatching { GhUpdate.latest() }.getOrNull() ?: return@LaunchedEffect
+        val previewCh = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+            .getString("channel", "stable") == "preview"
+        val r = runCatching { GhUpdate.latest(preview = previewCh) }.getOrNull() ?: return@LaunchedEffect
         val newer = GhUpdate.newer(r.version, APP_VERSION)
         when (r.kind) {
             // 公告：同一个 tag 只弹一次
@@ -1347,7 +1349,11 @@ private fun AppBody(
                         onChanged = { reloadKey++ }
                     )
                     Sub.LOGS -> SubLogs { router.pop(); Unit }
+                    Sub.GUIDE -> SubGuide({ router.pop(); Unit }, onOpen = { router.push(it) })
                     Sub.ABOUT -> SubAbout(onBack = { router.pop(); Unit }, onOpen = { router.push(it) })
+                    Sub.PRIVACY -> DocPage("隐私政策", { router.pop(); Unit }, PRIVACY_BLOCKS)
+                    Sub.TERMS -> DocPage("用户协议", { router.pop(); Unit }, TERMS_BLOCKS)
+                    Sub.LICENSES -> DocPage("开源许可", { router.pop(); Unit }, LICENSE_BLOCKS)
                     Sub.UPDATE -> SubUpdate { router.pop(); Unit }
                     Sub.DONATE -> SubDonate { router.pop(); Unit }
                     Sub.DISCLAIMER -> SubDisclaimer { router.pop(); Unit }
@@ -1595,7 +1601,11 @@ private enum class Sub(val title: String) {
     YEARS("轮班渲染年份"),
     HOLIDAYS("年假期"),
     LOGS("运行日志"),
-    ABOUT("版本"),
+    GUIDE("使用指引"),
+    ABOUT("关于应用"),
+    PRIVACY("隐私政策"),
+    TERMS("用户协议"),
+    LICENSES("开源许可"),
     UPDATE("更新"),
     DONATE("打赏"),
     DISCLAIMER("免责声明")
@@ -4441,22 +4451,22 @@ private fun MeTab(
 
         IosSection(header = "关于") {
             IosRow(
-                "版本",
+                "使用指引",
+                value = "三步上手",
+                chevron = true,
+                leading = { IosIconBadge(Icons.Outlined.Work, Green) },
+                dividerInset = 56.dp,
+                height = 52.dp,
+                onClick = { onOpen(Sub.GUIDE) }
+            )
+            IosRow(
+                "关于应用",
                 value = APP_VERSION,
                 chevron = true,
                 leading = { IosIconBadge(Icons.Outlined.Restore, TextDim) },
                 dividerInset = 56.dp,
                 height = 52.dp,
                 onClick = { onOpen(Sub.ABOUT) }
-            )
-            IosRow(
-                "检查更新",
-                value = "从 GitHub 装新版",
-                chevron = true,
-                leading = { IosIconBadge(Icons.Outlined.FileDownload, Blue) },
-                dividerInset = 56.dp,
-                height = 52.dp,
-                onClick = { onOpen(Sub.UPDATE) }
             )
             IosRow(
                 "请我喝杯茶",
@@ -7522,58 +7532,130 @@ private fun SubLogs(onBack: () -> Unit) {
 private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val p = LocalPalette.current
     var syncing by remember { mutableStateOf(false) }
     var syncMsg by remember { mutableStateOf<String?>(null) }
+    val prefs = remember { ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }
+    var channel by remember { mutableStateOf(prefs.getString("channel", "stable") ?: "stable") }
 
     // 上次崩在哪儿：没有模拟器，UI 崩了只能靠这条记录定位，长按可以选中复制
     val crash = remember {
         ctx.getSharedPreferences("shiftpay", android.content.Context.MODE_PRIVATE)
             .getString("crash_last", null)
     }
-
-    SubPage("版本", onBack) {
-        IosSection(header = "记班了", footer = "不用注册，工资数据只在这台手机上。") {
-            IosRow("版本", APP_VERSION)
-            IosRow("构建号", "133", last = true)
+    val repo = "https://github.com/LIUshuaiqi19/shiftpay"
+    fun open(url: String) {
+        runCatching {
+            ctx.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            )
         }
-        if (crash != null) {
-            IosSection(
-                header = "上次闪退",
-                footer = "崩溃堆栈，长按可复制，发我就能定位。"
-            ) {
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(
-                        crash.take(1600),
-                        color = TextDim,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp,
+    }
+
+    SubPage("关于应用", onBack) {
+        // 头卡：图标 + 名字 + 版本，底下一颗「检查更新」
+        GlassPanel(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp), radius = 20) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Brush.verticalGradient(listOf(p.orange, p.red))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("班", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("记班了", color = TextMain, style = IosType.headline)
+                        Spacer(Modifier.height(3.dp))
+                        Text("版本 $APP_VERSION · 构建 134", color = TextDim, style = IosType.caption)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                IosButton("检查更新", IosButtonStyle.Gray, Modifier.fillMaxWidth()) { onOpen(Sub.UPDATE) }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "免费使用，禁止商用。装新版是覆盖安装，数据不丢。",
+                    color = TextDim, style = IosType.caption2
+                )
+            }
+        }
+
+        IosSection(
+            header = "更新渠道",
+            footer = "正式版只认标了 latest 的那一版；预览版把预发布也算上，能早一点拿到，也可能不稳。"
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("接收哪个", color = TextMain, style = IosType.body)
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(p.fill)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text("新", color = p.orange, style = IosType.caption2,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                IosSegmented(
+                    options = listOf("正式版", "预览版及正式版"),
+                    index = if (channel == "preview") 1 else 0
+                ) { i ->
+                    channel = if (i == 1) "preview" else "stable"
+                    prefs.edit().putString("channel", channel).apply()
                 }
             }
         }
-        IosSection(header = "规则") {
-            IosRow("固定项", "不打折")
-            IosRow("加班", "1.5 / 2 / 3 倍分池")
-            IosRow("计薪时薪", "可锁固定值，留 0 按底薪自动")
-            IosRow("缺勤", "先抵 1.5 倍池，再抵 2 倍池", last = true)
-        }
-        IosSection(
-            header = "节假日口径",
-            footer = syncMsg
-                ?: "2000—2026 的历年放假安排已经内置在里面；今年和明年的会跟 timor.tech 整理的国办通知对齐。2027 起通知还没发，只放 13 天法定日，不合并连休。日历上带 2 / 3 角标。"
-        ) {
-            IosRow("法定节假日", "3 倍", valueColor = Red)
-            IosRow("休息日 / 假日调休", "2 倍")
-            IosRow("调休上班日", "按工作日")
+
+        IosSection {
             IosRow(
-                "年假期",
-                value = "逐天查 / 改",
+                "更新日志",
+                value = "v$APP_VERSION",
                 chevron = true,
-                onClick = { onOpen(Sub.HOLIDAYS) }
+                height = 52.dp,
+                onClick = { open("$repo/blob/main/CHANGELOG.md") }
             )
+            IosRow(
+                "反馈邮箱",
+                value = "2936656278@qq.com",
+                chevron = true,
+                height = 52.dp,
+                onClick = { open("mailto:2936656278@qq.com") }
+            )
+            IosRow(
+                "GitHub Discussions",
+                value = null,
+                chevron = true,
+                height = 52.dp,
+                onClick = { open("$repo/discussions") }
+            )
+            IosRow(
+                "GitHub 仓库",
+                value = "LIUshuaiqi19/shiftpay",
+                chevron = true,
+                last = true,
+                height = 52.dp,
+                onClick = { open(repo) }
+            )
+        }
+
+        IosSection(footer = "三份都写在 App 里，不用联网也能看。") {
+            IosRow("隐私政策", chevron = true, height = 52.dp, onClick = { onOpen(Sub.PRIVACY) })
+            IosRow("用户协议", chevron = true, height = 52.dp, onClick = { onOpen(Sub.TERMS) })
+            IosRow("开源许可", chevron = true, last = true, height = 52.dp, onClick = { onOpen(Sub.LICENSES) })
+        }
+
+        IosSection(
+            header = "数据",
+            footer = syncMsg ?: "不用注册，工资数据只在这台手机上，卸载就没了。"
+        ) {
+            IosRow("存哪", "应用私有目录")
+            IosRow("包名", "com.shuaiqi.shiftpay")
             IosRow(
                 "更新节假日",
                 value = if (syncing) "正在拉取…" else "立即更新",
@@ -7595,12 +7677,271 @@ private fun SubAbout(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
                 }
             )
         }
-        IosSection(header = "数据") {
-            IosRow("存哪", "应用私有目录", last = true)
-            IosRow("包名", "com.shuaiqi.shiftpay", last = true)
+
+        if (crash != null) {
+            IosSection(
+                header = "上次闪退",
+                footer = "崩溃堆栈，长按可复制，发我就能定位。"
+            ) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        crash.take(1600),
+                        color = TextDim,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
         }
     }
 }
+
+/**
+ * 使用指引：三条必须做的 + 三条可选的，每条一句话，能跳的直接跳过去。
+ * 不做多页轮播——装完 App 第一件事是算工资，不是看教程。
+ */
+@Composable
+private fun SubGuide(onBack: () -> Unit, onOpen: (Sub) -> Unit) {
+    val p = LocalPalette.current
+    @Composable
+    fun step(n: Int, title: String, body: String, last: Boolean = false) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 11.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (p.dark) Color(0xFF2C2C2E) else Color(0xFFEDEDF0)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "$n",
+                    color = TextDim,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = TextMain, style = IosType.body)
+                Spacer(Modifier.height(3.dp))
+                Text(body, color = TextDim, style = IosType.footnote, lineHeight = 19.sp)
+            }
+        }
+    }
+
+    SubPage("使用指引", onBack, subtitle = "三步就能用起来，后面几步是可选的") {
+        IosSection(header = "必须做的三步") {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                step(
+                    1, "填工资底数",
+                    "我的 → 薪资设置：底薪、绩效、技能、房租，社保和公积金照工资条填。" +
+                        "算得准不准，全看这几项。"
+                )
+                step(
+                    2, "选工作模式",
+                    "我的 → 工作模式：三班倒、两班倒、双休、一周一倒…选完日历自己排班，" +
+                        "不用一天天点。"
+                )
+                step(
+                    3, "在日历上记一天",
+                    "首页点某一天：挑班次（白 / 中 / 夜 / 休），有加班就填小时数，存下来会响一声。",
+                    last = true
+                )
+            }
+        }
+
+        IosSection(header = "用顺了再管这几件") {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                step(
+                    4, "导入公司考勤",
+                    "我的 → 考勤导入：3 班倒模式能读公司的考勤 xlsx，一次把整月班次、加班、补贴读进来，" +
+                        "再自动算成工资明细。"
+                )
+                step(
+                    5, "看钱",
+                    "底部「结算」是本月明细，五险一金、个税、预计实发都在这里；「年度」看全年每月税前税后。"
+                )
+                step(
+                    6, "备份",
+                    "我的 → 备份：导一个文件出去。换手机、清数据、卸载之前一定要先导，卸载等于全删。",
+                    last = true
+                )
+            }
+        }
+
+        IosSection(footer = "指引只讲怎么开始，各项规则都在对应的设置页里，改完当场生效。") {
+            IosRow(
+                "去薪资设置",
+                chevron = true,
+                height = 52.dp,
+                leading = { IosIconBadge(Icons.Outlined.Payments, Green) },
+                dividerInset = 56.dp,
+                onClick = { onOpen(Sub.SALARY) }
+            )
+            IosRow(
+                "去工作模式",
+                chevron = true,
+                height = 52.dp,
+                leading = { IosIconBadge(Icons.Outlined.Repeat, Blue) },
+                dividerInset = 56.dp,
+                onClick = { onOpen(Sub.PATTERN) }
+            )
+            IosRow(
+                "去年度统筹",
+                chevron = true,
+                last = true,
+                height = 52.dp,
+                leading = { IosIconBadge(Icons.Outlined.CalendarMonth, Amber) },
+                dividerInset = 56.dp,
+                onClick = { onOpen(Sub.YEAR) }
+            )
+        }
+    }
+}
+
+/**
+ * 两段式选择器：灰底轨道 + 白色滑块。
+ * 不用 Material 的 SegmentedButton，那套胶囊边距偏大，压不进 14dp 的卡片内边距。
+ */
+@Composable
+private fun IosSegmented(options: List<String>, index: Int, onPick: (Int) -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.fill)
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            options.forEachIndexed { i, label ->
+                val on = i == index
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(2.5.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (on) p.thumb else Color.Transparent)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onPick(i) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        color = if (on) TextMain else TextDim,
+                        fontSize = 14.sp,
+                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 文本页：一页全是「小标题 + 正文」的条目，隐私政策 / 用户协议 / 开源许可共用这一个 */
+@Composable
+private fun DocPage(title: String, onBack: () -> Unit, blocks: List<Pair<String, String>>) {
+    SubPage(title, onBack) {
+        blocks.forEach { (head, body) ->
+            IosSection(header = head) {
+                Text(
+                    body,
+                    color = TextMain,
+                    style = IosType.footnote,
+                    lineHeight = 20.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
+        }
+        Text(
+            "最后更新：2026-12-25",
+            color = TextDim,
+            style = IosType.caption2,
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, top = 2.dp, bottom = 8.dp)
+        )
+    }
+}
+
+private val PRIVACY_BLOCKS: List<Pair<String, String>> = listOf(
+    "收集了什么" to
+        "没有账号，不收集手机号、设备号、位置、通讯录，也没有统计 SDK 和广告 SDK。" +
+        "App 不知道你是谁，只知道自己算出了一张工资表。",
+    "数据存在哪" to
+        "排班、考勤、工资、设置全部写在这台手机的私有目录（/data/data/com.shuaiqi.shiftpay），" +
+        "不上传、不同步、不备份到任何服务器。卸载或清除数据就等于全删，删之前先导出备份。",
+    "什么时候联网" to
+        "只有两件事会出网：\n" +
+        "1. 检查更新 —— 访问 github.com 与 api.github.com，只读公开的发布信息，请求里除了 App 名字没有别的东西。\n" +
+        "2. 更新节假日 —— 访问 timor.tech，拿国务院办公厅通知整理出来的放假安排，不带任何本机数据。\n" +
+        "除此之外断网也能完整使用。",
+    "导出的文件" to
+        "导出的考勤 Excel、备份文件放在你自己选的位置，App 不留副本、不上传。" +
+        "发给谁、存哪儿由你决定，那之后的安全不再由 App 负责。",
+    "权限" to
+        "网络：查更新、同步节假日。\n" +
+        "存储（按系统版本走媒体/文档权限）：只在导入考勤、导出表格、选背景图、上传音效时使用。\n" +
+        "通知：只有提醒类功能会用到，不给也不影响算工资。",
+    "第三方" to
+        "没有第三方统计、推送、广告、崩溃上报。依赖只有 AndroidX 与 Jetpack Compose（Apache-2.0），" +
+        "全部编译进安装包，不额外联网。"
+)
+
+private val TERMS_BLOCKS: List<Pair<String, String>> = listOf(
+    "授权范围" to
+        "本 App 采用 PolyForm Noncommercial License 1.0.0：免费使用、可以自己改、可以自己编译，" +
+        "但禁止商用 —— 不许上架应用商店、不许售卖或随硬件捆绑、不许接进收费产品或订阅服务、" +
+        "不许在公司内部作为经营工具使用。商用需要单独书面授权（2936656278@qq.com）。",
+    "算钱口径" to
+        "月计薪天数 21.75；底薪按当月实际出勤折算；绩效、技能、房租这些固定项不打折；" +
+        "白班 08:30—21:00 计 11.5 小时、中班 13:00—次日 01:30 计 11.5 小时、夜班 21:00—次日 06:00 计 11 小时；" +
+        "加班按 1.5 / 2 / 3 倍分池，缺勤先抵 1.5 倍池再抵 2 倍池。以上都可以在薪资设置里改，以你改过的为准。",
+    "不提供担保" to
+        "算出来的数只作参考，发多少以公司财务口径为准；节假日以国务院办公厅通知为准，" +
+        "第三方整理的数据可能滞后或有误。App 按「现状」提供，不承诺适销性或特定用途适用性。",
+    "数据责任" to
+        "数据只存在你手机上。卸载、清数据、换机、手机损坏都会导致数据丢失，" +
+        "请自己定期导出备份。因未备份造成的损失由使用者承担。",
+    "协议变更" to
+        "协议随版本更新，安装新版本即视为接受更新后的协议。不接受可以停止使用并卸载。", 
+    "免责" to
+        "在法律允许的最大范围内，作者不对使用本 App 产生的任何直接或间接损失承担责任，" +
+        "包括但不限于工资算错导致的少发多发、数据丢失、误工。"
+)
+
+private val LICENSE_BLOCKS: List<Pair<String, String>> = listOf(
+    "记班了（本 App）" to
+        "PolyForm Noncommercial License 1.0.0\n" +
+        "Copyright (c) 2026 刘帅崎 (LIUshuaiqi19)\n" +
+        "完整条款见仓库根目录的 LICENSE 文件：github.com/LIUshuaiqi19/shiftpay/blob/main/LICENSE",
+    "AndroidX / Jetpack Compose / Kotlin" to
+        "Apache License 2.0 —— 界面、状态、图形层全部由 Compose 绘制，" +
+        "没有引入第三方 UI 库、图表库或图片加载库。",
+    "农历数据" to
+        "2000—2098 的农历年表由 lunardate 项目的历年数据导出后离线打包，" +
+        "只做「几月初几 / 干支 / 生肖」换算，不含宜忌黄历。",
+    "节假日数据" to
+        "2000—2026 的放假安排内置在安装包里；今年与明年跟 timor.tech 整理的国务院办公厅通知对齐。" +
+        "数据本身是政府公开信息整理，不主张额外权利。",
+    "音效" to
+        "保存提示音是安装包内的一段 0.5 秒短音频（res/raw）；" +
+        "你也可以在「保存音效」里上传自己的音频，那部分版权归你。",
+    "字体与图标" to
+        "全部使用系统字体与 Material 图标（Apache-2.0），未内置第三方字体文件。"
+)
 
 /**
  * 更新页。
@@ -7772,7 +8113,9 @@ private fun SubUpdate(onBack: () -> Unit) {
         busy = true
         failed = false
         scope.launch {
-            val r = GhUpdate.latest()
+            val previewCh = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+                .getString("channel", "stable") == "preview"
+            val r = GhUpdate.latest(preview = previewCh)
             release = r
             failed = r == null
             busy = false
@@ -7790,7 +8133,7 @@ private fun SubUpdate(onBack: () -> Unit) {
             footer = "同包名同签名，覆盖装不丢数据。"
         ) {
             IosRow("版本", APP_VERSION)
-            IosRow("构建号", "133", last = true)
+            IosRow("构建号", "134", last = true)
         }
 
         IosSection(

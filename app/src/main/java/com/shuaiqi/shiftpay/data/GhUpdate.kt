@@ -81,10 +81,44 @@ object GhUpdate {
      *
      * 断网、被墙、仓库没建、还没发过 release：一律返回 null，页面按「查不到」处理。
      */
-    suspend fun latest(): Release? = withContext(Dispatchers.IO) {
+    suspend fun latest(preview: Boolean = false): Release? = withContext(Dispatchers.IO) {
         if (OWNER.isBlank()) return@withContext null
+        // 预览版渠道先看 Atom：它把预发布也算在里面，正式版渠道只认 latest
+        if (preview) runCatching { byAtom() }.getOrNull()?.let { return@withContext it }
         runCatching { byRedirect() }.getOrNull()
             ?: runCatching { byApi() }.getOrNull()
+    }
+
+    /**
+     * 预览版渠道：Releases 的 Atom 订阅。
+     *
+     * 为什么不问 API：匿名调 api.github.com 是每 IP 每小时 60 次，国内出口 IP 常常几十上百人
+     * 共用，很容易被打满；Atom 是静态文件，不限次数，而且列表里连预发布一起列。
+     */
+    private fun byAtom(): Release? {
+        val conn = (URL("$PAGE/releases.atom").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "jibanle-android")
+        }
+        return try {
+            if (conn.responseCode != 200) return null
+            val txt = conn.inputStream.bufferedReader().use { it.readText() }
+            val tag = Regex("""$PAGE/releases/tag/([^"<\s]+)""").find(txt)?.groupValues?.get(1)
+                ?: return null
+            val (base, kind) = parseTag(tag)
+            Release(
+                tag = tag,
+                version = base.trimStart('v', 'V'),
+                notes = "",
+                apkUrl = "$PAGE/releases/download/$tag/jibanle-$tag.apk",
+                pageUrl = "$PAGE/releases/tag/$tag",
+                sizeBytes = 0L,
+                kind = kind
+            )
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /** 网页 302：Location 形如 /LIUshuaiqi19/shiftpay/releases/tag/v2.85 */

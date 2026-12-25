@@ -93,6 +93,18 @@ app/src/main/java/com/shuaiqi/shiftpay/
 - 只有两处联网：拉节假日数据（timor.tech）、检查更新（GitHub 公开 API）
 - 没有统计埋点、没有广告 SDK、没有登录
 
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [使用指引](GUIDE.md) | 三步上手：填底数、选模式、记一天 |
+| [隐私政策](PRIVACY.md) | 不收集什么、数据存在哪、什么时候联网 |
+| [用户协议](TERMS.md) | 授权范围、算钱口径、免责 |
+| [开源许可](LICENSES.md) | 本 App 与各依赖的许可、数据来源 |
+| [更新日志](CHANGELOG.md) | 版本倒序，每条对应一个 Release |
+
+App 里也内置了同样的内容：我的 → 关于应用（或「使用指引」）。
+
 ## 更新日志
 
 见 [CHANGELOG.md](CHANGELOG.md)，版本倒序，每一条都对应一个 Release。
